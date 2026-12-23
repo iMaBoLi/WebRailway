@@ -1,0 +1,351 @@
+"""HTTP API: sign in, conversations and accounts."""
+import asyncio
+import hashlib
+import hmac
+import logging
+import os
+import re
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+import agent
+import railway
+import render
+from railway import RailwayError, gql, why
+
+log = logging.getLogger("webrailway")
+PASSWORD = os.getenv("WEB_PASSWORD", "")
+STATIC = Path(__file__).with_name("static")
+COOKIE = "rw_session"
+NAME_RULE = r"[A-Za-z][A-Za-z0-9_-]{0,31}"
+routes = web.RouteTableDef()
+
+
+def fail(message, status=400):
+    return web.json_response({"error": message}, status=status)
+
+
+def done(note="", **extra):
+    return web.json_response({"note": note, **extra})
+
+
+def _signature():
+    return hmac.new(PASSWORD.encode(), b"railway-web-session", hashlib.sha256).hexdigest()
+
+
+@web.middleware
+async def guard(request, handler):
+    if request.path.startswith("/api/"):
+        # A custom header cannot be sent cross-site without a CORS preflight.
+        if request.method != "GET" and request.headers.get("X-Requested-With") != "railway-web":
+            return fail("Bad request", 403)
+        if request.path != "/api/signin":
+            cookie = request.cookies.get(COOKIE, "")
+            if not PASSWORD or not hmac.compare_digest(cookie.encode(), _signature().encode()):
+                return fail("Sign in first", 401)
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except RailwayError as exc:
+        return fail(why(exc))
+    except Exception as exc:
+        log.warning("%s failed: %s", request.path, why(exc))
+        return fail(why(exc), 500)
+
+
+async def body(request):
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise web.HTTPBadRequest()
+    return data
+
+
+def db_of(request):
+    return request.app["db"]
+
+
+@routes.get("/")
+async def index(request):
+    return web.FileResponse(STATIC / "index.html")
+
+
+@routes.get("/health")
+async def health(request):
+    return web.Response(text="ok")
+
+
+@routes.post("/api/signin")
+async def signin(request):
+    if not PASSWORD:
+        return fail("WEB_PASSWORD is not set on the server", 503)
+    given = str((await body(request)).get("password", ""))
+    async with request.app["signin_lock"]:  # slows down password guessing
+        if not hmac.compare_digest(given.encode(), PASSWORD.encode()):
+            await asyncio.sleep(1)
+            return fail("Wrong password", 401)
+    response = done()
+    secure = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
+    response.set_cookie(COOKIE, _signature(), max_age=30 * 86400, httponly=True,
+                        samesite="Strict", secure=secure)
+    return response
+
+
+@routes.post("/api/signout")
+async def signout(request):
+    response = done()
+    response.del_cookie(COOKIE)
+    return response
+
+
+# ---------------------------------------------------------------- conversations
+
+def _cid(value):
+    return int(value) if str(value).isdigit() else None
+
+
+def _chat_or_404(db, value):
+    chat = agent.chat_of(db, _cid(value))
+    if not chat:
+        raise web.HTTPNotFound(text='{"error": "No such conversation"}', content_type="application/json")
+    return chat
+
+
+def _idle(db, value):
+    chat = _chat_or_404(db, value)
+    if chat["id"] in agent.LIVE:
+        raise web.HTTPConflict(text='{"error": "Wait for the current answer, or stop it"}',
+                               content_type="application/json")
+    return chat
+
+
+@routes.get("/api/state")
+async def state(request):
+    db = db_of(request)
+    chat = agent.chat_of(db, _cid(request.query.get("chat")))
+    current = None
+    if chat:
+        cid = chat["id"]
+        current = {
+            "id": cid, "title": chat["title"], "account": chat["account"], "pin": chat.get("pin"),
+            "project": chat["project"], "env": chat["env"], "pending": bool(chat["pending"]),
+            "has_task": bool(chat["task_id"]), "live": agent.LIVE.get(cid),
+            "messages": [{"role": r["role"], "ts": r["ts"], "text": r["text"],
+                          "html": render.markup(r["text"])} for r in agent.history(db, cid)]}
+    return web.json_response({
+        "chats": [{"id": c["id"], "title": c["title"], "account": c["account"], "busy": c["id"] in agent.LIVE}
+                  for c in agent.chats(db)],
+        "accounts": [{"name": name, "limited": a.get("blocked_until", 0) > time.time()}
+                     for name, a in agent.accounts(db).items()],
+        "current": current,
+    })
+
+
+@routes.post("/api/ask")
+async def ask(request):
+    db, data = db_of(request), await body(request)
+    prompt = str(data.get("text", "")).strip()
+    context = str(data.get("quote") or "")[:6000] or None
+    if not prompt and context:
+        prompt, context = context, None
+    if not prompt:
+        return fail("Write a message")
+    rows = agent.accounts(db)
+    if not rows:
+        return fail("Add a Railway account on the Accounts page first")
+    pin = data.get("account") or None
+    if pin and pin not in rows:
+        return fail("No such account")
+    chat = _idle(db, data["chat"]) if data.get("chat") else agent.new_chat(db)
+    agent.set_chat(db, chat["id"], pin=pin)
+    agent.ask(db, chat["id"], prompt, context)
+    return done(chat=chat["id"])
+
+
+@routes.post("/api/continue")
+async def continue_chat(request):
+    db = db_of(request)
+    previous = _chat_or_404(db, (await body(request)).get("chat"))
+    parent = previous["id"] if agent.history(db, previous["id"]) else previous.get("parent")
+    chat = agent.new_chat(db, parent)
+    return done("New conversation that remembers the previous one.", chat=chat["id"])
+
+
+@routes.post("/api/decide")
+async def decide(request):
+    db, data = db_of(request), await body(request)
+    agent.decide(db, _idle(db, data.get("chat"))["id"], data.get("allow") is True)
+    return done()
+
+
+@routes.post("/api/stop")
+async def stop(request):
+    db = db_of(request)
+    await agent.stop(db, _chat_or_404(db, (await body(request)).get("chat"))["id"])
+    return done("Stop requested.")
+
+
+@routes.post("/api/last")
+async def last(request):
+    db = db_of(request)
+    agent.check(db, _idle(db, (await body(request)).get("chat"))["id"])
+    return done()
+
+
+@routes.post("/api/rename")
+async def rename(request):
+    db, data = db_of(request), await body(request)
+    chat = _chat_or_404(db, data.get("chat"))
+    title = " ".join(str(data.get("title", "")).split())[:80]
+    if not title:
+        return fail("Write a title")
+    agent.set_chat(db, chat["id"], title=title)
+    return done("Renamed.")
+
+
+@routes.post("/api/delete-chat")
+async def delete_chat(request):
+    db = db_of(request)
+    chat = _idle(db, (await body(request)).get("chat"))
+    rows = [c for c in agent.chats(db) if c["id"] != chat["id"]]
+    for other in rows:  # keep the memory chain intact around the removed link
+        if other.get("parent") == chat["id"]:
+            other["parent"] = chat.get("parent")
+    db.set("RAILWAY_CHATS", rows)
+    db.set(f"RAILWAY_LOG_{chat['id']}", [])
+    return done("Deleted.")
+
+
+@routes.get("/api/search")
+async def search(request):
+    db = db_of(request)
+    query = request.query.get("q", "").strip().casefold()
+    hits = []
+    for chat in reversed(agent.chats(db)) if query else []:
+        for row in agent.history(db, chat["id"]):
+            at = row["text"].casefold().find(query)
+            if at >= 0:
+                hits.append({"id": chat["id"], "title": chat["title"],
+                             "snippet": row["text"][max(at - 40, 0):at + 80]})
+                break
+    return web.json_response({"hits": hits})
+
+
+def _download(name, text, content_type):
+    return web.Response(text=text, content_type=content_type,
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@routes.get("/api/export")
+async def export(request):
+    db = db_of(request)
+    kind = request.query.get("format")
+    chats = agent.chats(db)
+    if not request.query.get("all"):
+        chats = [_chat_or_404(db, request.query.get("chat"))]
+    pairs = [(c, agent.history(db, c["id"])) for c in chats]
+    pairs = [pair for pair in pairs if pair[1]]
+    if not pairs:
+        return web.Response(text="There is no history to export.", status=404)
+    if kind == "md":
+        parts = []
+        for chat, rows in pairs:
+            parts.append(f"# {chat['title'] or 'Conversation'}")
+            parts += [f"## {agent.WHO.get(r['role'], 'System')} "
+                      f"({time.strftime('%Y-%m-%d %H:%M', time.gmtime(r['ts']))} UTC)\n\n{r['text']}"
+                      for r in rows]
+        return _download("conversation.md", "\n\n".join(parts) + "\n", "text/markdown")
+    return _download(f"railway-chat-{int(time.time())}.html", render.page("WebRailway", pairs), "text/html")
+
+
+@routes.get("/api/prompts")
+async def prompts(request):
+    return web.json_response({"prompts": db_of(request).get("WEB_PROMPTS", [])})
+
+
+@routes.post("/api/prompts")
+async def change_prompts(request):
+    db, data = db_of(request), await body(request)
+    text = str(data.get("text", "")).strip()[:6000]
+    if not text:
+        return fail("Write the prompt first")
+    rows = [row for row in db.get("WEB_PROMPTS", []) if row != text]
+    if data.get("delete") is not True:
+        rows.append(text)
+    db.set("WEB_PROMPTS", rows)
+    return done("Prompt removed." if data.get("delete") else "Prompt saved.")
+
+
+# ---------------------------------------------------------------- accounts dashboard
+
+@routes.get("/api/accounts")
+async def accounts_list(request):
+    db = db_of(request)
+    fresh = bool(request.query.get("fresh"))
+    rows = agent.accounts(db)
+
+    async def one(name, account):
+        row = {"name": name, "email": account.get("email"), "project": account.get("project"),
+               "env": account.get("env"), "auto": account.get("auto", True),
+               "blocked_until": account.get("blocked_until", 0), "last_error": account.get("last_error", ""),
+               "running": sum(c["account"] == name and c["id"] in agent.LIVE for c in agent.chats(db)),
+               "workspaces": [], "error": ""}
+        try:
+            row["workspaces"] = await railway.usage(account["token"], fresh)
+        except Exception as exc:
+            row["error"] = why(exc)
+        return row
+
+    return web.json_response({"accounts": await asyncio.gather(*(one(n, a) for n, a in rows.items()))})
+
+
+@routes.post("/api/accounts")
+async def add_account(request):
+    db, data = db_of(request), await body(request)
+    token = str(data.get("token", "")).strip()
+    wanted = str(data.get("name", "")).strip()
+    if not token:
+        return fail("Enter a token")
+    if wanted and not re.fullmatch(NAME_RULE, wanted):
+        return fail("The name must start with a letter and use only letters, digits, - and _.")
+    try:
+        me = (await gql(token, railway.ME))["me"]
+    except Exception as exc:
+        return fail(f"Login failed: {why(exc)}. Use an account token (no workspace selected) "
+                    "from railway.com/account/tokens")
+    rows = agent.accounts(db)
+    if wanted:
+        name = wanted
+    else:
+        base = re.sub(r"[^A-Za-z0-9_-]", "", me["email"].split("@")[0])[:28]
+        base = base if re.fullmatch(NAME_RULE, base) else "account"
+        name, number = base, 2
+        while name in rows and rows[name].get("email") != me["email"]:
+            name, number = f"{base}{number}", number + 1
+    old = rows.get(name, {})
+    if old.get("email") != me["email"]:
+        old = {}
+    rows[name] = {**old, "token": token, "email": me["email"], "blocked_until": 0, "last_error": ""}
+    db.set("RAILWAY_ACCOUNTS", rows)
+    return done(f"Added {name} ({me['email']}).")
+
+
+@routes.post("/api/account")
+async def change_account(request):
+    db, data = db_of(request), await body(request)
+    rows = agent.accounts(db)
+    name = data.get("name")
+    if name not in rows:
+        return fail("No such account")
+    if data.get("delete") is True:
+        del rows[name]
+        db.set("RAILWAY_ACCOUNTS", rows)
+        return done(f"Removed {name}. Its chat history is kept.")
+    if "auto" in data:
+        rows[name]["auto"] = data["auto"] is True
+    if data.get("unblock") is True:
+        rows[name].update(blocked_until=0, last_error="")
+    db.set("RAILWAY_ACCOUNTS", rows)
+    return done("Saved.")

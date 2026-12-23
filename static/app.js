@@ -1,40 +1,13 @@
 const $ = id => document.getElementById(id);
-const WORDS = {
-  password: ['رمز عبور', 'Password'], signin: ['ورود', 'Sign in'], signout: ['خروج', 'Sign out'], close: ['بستن', 'Close'],
-  accounts: ['حساب‌ها', 'Accounts'], token: ['توکن حساب Railway', 'Railway account token'], optname: ['نام (اختیاری)', 'Name (optional)'],
-  add: ['افزودن', 'Add'], maketoken: ['ساخت توکن', 'Create a token'], remove: ['حذف حساب', 'Remove'], project: ['پروژه', 'Project'],
-  load: ['بارگذاری پروژه‌ها', 'Load projects'], choose: ['انتخاب پروژه و محیط', 'Choose project and environment'],
-  chats: ['گفتگوها', 'Conversations'], newchat: ['گفتگوی جدید (با حافظه)', 'New (remembers previous)'], cleanchat: ['گفتگوی جدید خالی', 'New clean'],
-  searchall: ['جستجو در همه گفتگوها', 'Search all conversations'], search: ['جستجو در این گفتگو', 'Search this conversation'],
-  site: ['سایت', 'Site'], theme: ['تغییر پوسته', 'Theme'], notify: ['فعال کردن اعلان', 'Enable notifications'], menu: ['منو', 'Menu'],
-  chat: ['گفتگو', 'Chat'], services: ['سرویس‌ها', 'Services'], rename: ['تغییر نام', 'Rename'], delete: ['حذف', 'Delete'], htmlall: ['HTML همه', 'HTML all'],
-  approval: ['Agent منتظر تأیید شماست.', 'The agent wants your approval.'], allow: ['تأیید', 'Allow'], deny: ['رد', 'Deny'],
-  unquote: ['حذف نقل‌قول', 'Remove quote'], saveprompt: ['ذخیره دستور', 'Save prompt'], dropprompt: ['حذف دستور', 'Delete prompt'],
-  savedprompts: ['دستورهای ذخیره‌شده', 'Saved prompts'], ask: ['از Railway Agent بپرسید (Ctrl+Enter)', 'Ask the Railway Agent (Ctrl+Enter)'],
-  check: ['دریافت نتیجه', 'Check result'], stop: ['توقف', 'Stop'], send: ['ارسال', 'Send'], reply: ['پاسخ', 'Reply'], copy: ['کپی', 'Copy'],
-  refresh: ['بارگذاری سرویس‌ها', 'Load services'], shared: ['متغیرهای مشترک', 'Shared variables'], repo: ['ریپو: owner/name', 'Repository: owner/name'],
-  branch: ['برنچ (main)', 'Branch (main)'], create: ['ساخت سرویس', 'Create service'], deployments: ['دیپلوی‌ها', 'Deployments'],
-  variables: ['متغیرها', 'Variables'], deploy: ['دیپلوی آخرین نسخه', 'Deploy latest'], domain: ['ساخت دامنه', 'Generate domain'],
-  port: ['پورت برنامه (خالی = خودکار)', 'App port (empty = automatic)'], connect: ['اتصال ریپو', 'Connect repo'],
-  redeploy: ['دیپلوی دوباره', 'Redeploy'], restart: ['ری‌استارت', 'Restart'], rollback: ['بازگشت', 'Rollback'],
-  build: ['لاگ ساخت', 'Build logs'], runlog: ['لاگ اجرا', 'Deploy logs'], toagent: ['ارسال لاگ به Agent', 'Send logs to the agent'],
-  show: ['نمایش', 'Show'], save: ['ذخیره', 'Save'], sure: ['مطمئن هستید؟', 'Are you sure?'], empty: ['چیزی نیست.', 'Nothing here.'],
-  answered: ['پاسخ Agent آماده است', 'The agent answered'], newname: ['نام جدید', 'New name']
-};
-let lang = localStorage.lang || 'fa', quote = '', drawn = '', timer, noteTimer, last = null, wasBusy = new Set();
-const t = key => (WORDS[key] || [key, key])[lang === 'fa' ? 0 : 1];
+let chat = Number(localStorage.chat) || null;
+let quote = '', drawn = '', timer, noteTimer, state = null, wasBusy = new Set();
+let projects = [], project = null, accountKey = '';
 
-function translate() {
-  document.documentElement.lang = lang;
-  document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
-  document.querySelectorAll('[data-t]').forEach(n => n.textContent = t(n.dataset.t));
-  document.querySelectorAll('[data-ph]').forEach(n => n.placeholder = t(n.dataset.ph));
-}
 function note(text) {
   $('note').textContent = text;
   $('note').hidden = false;
   clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => $('note').hidden = true, 7000);
+  noteTimer = setTimeout(() => $('note').hidden = true, 6000);
 }
 function show(signedIn) { $('app').hidden = !signedIn; $('signin').hidden = signedIn; }
 
@@ -49,314 +22,476 @@ async function api(path, body) {
   if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
   return data;
 }
-async function act(path, body) {
+async function call(path, body) {
   try {
     const data = await api(path, body);
     if (data.note) note(data.note);
-    await refresh();
     return data;
   } catch (error) { note(error.message); }
 }
-async function get(path) {
-  try { return await api(path); } catch (error) { note(error.message); }
-}
 
-function el(tag, text, cls) {
+function el(tag, cls, ...children) {
   const node = document.createElement(tag);
-  if (text) node.textContent = text;
   if (cls) node.className = cls;
+  node.append(...children.filter(c => c !== null && c !== undefined && c !== ''));
   return node;
 }
+function auto(tag, cls, ...children) { const node = el(tag, cls, ...children); node.dir = 'auto'; return node; }
 function btn(text, click, cls) {
-  const node = el('button', text, cls);
+  const node = el('button', cls, text);
   node.type = 'button';
   node.onclick = click;
   return node;
 }
-function row(...nodes) { const node = el('div', '', 'row'); node.append(...nodes); return node; }
-function item(title, detail, on, click) {
-  const button = btn(title, click, 'item' + (on ? ' on' : ''));
-  button.dir = 'auto';
-  button.append(el('small', detail));
-  return button;
+const sure = text => confirm(text || 'Are you sure?');
+const query = params => new URLSearchParams(params).toString();
+
+function dialog(title, ...content) {
+  const box = $('dialog');
+  box.replaceChildren(el('div', '', el('div', 'row', auto('h2', 'grow', title), btn('Close', () => box.close(), 'ghost')), ...content));
+  if (!box.open) box.showModal();
 }
-function tab(manage) {
-  $('manageview').hidden = !manage;
-  $('chatview').hidden = manage;
-  $('tabmanage').classList.toggle('on', manage);
-  $('tabchat').classList.toggle('on', !manage);
-}
+
+/* ---------------- chat ---------------- */
+
 function setQuote(text) {
   quote = text;
-  $('quote').textContent = text.slice(0, 120);
+  $('quote').textContent = text.slice(0, 140);
   $('quotebar').hidden = !text;
 }
-function filter() {
-  const q = $('search').value.toLowerCase();
-  document.querySelectorAll('.msg').forEach(m => m.hidden = !m.textContent.toLowerCase().includes(q));
+function openChat(id) {
+  chat = id;
+  localStorage.chat = id || '';
+  setQuote('');
+  $('side').classList.remove('open');
+  refresh();
 }
-function openChat(id) { $('side').classList.remove('open'); setQuote(''); tab(false); act('open', {id}); }
+function chatButton(c, detail) {
+  const node = btn('', () => openChat(c.id), c.id === chat ? 'on' : '');
+  node.append(c.title || 'New chat', el('small', '', detail));
+  node.dir = 'auto';
+  return node;
+}
 
-function draw(s) {
-  last = s;
-  $('accounts').replaceChildren(...s.accounts.map(a => {
-    const detail = a.email + ' | ' + (a.env ? a.project + ' / ' + a.env : '-');
-    const account = item(a.name, detail, a.name === s.active, () => act('use', {name: a.name}));
-    account.classList.add('grow');
-    return row(account, btn(t('remove'), () => confirm(t('sure')) && act('remove', {name: a.name}), 'danger'));
-  }));
-  $('chats').replaceChildren(...[...s.chats].reverse().map(c => item(
-    '#' + c.id + ' ' + (c.title || '-'),
-    (c.account ? c.account + ': ' + c.project + '/' + c.env + ' | ' : '') + c.count + (c.busy ? ' | ...' : ''),
-    s.current && c.id === s.current.id, () => openChat(c.id))));
+function message(m) {
+  const role = ['user', 'agent'].includes(m.role) ? m.role : 'system';
+  const head = el('div', 'who', {user: 'You', agent: 'Railway Agent', system: 'System'}[role] + ' · ' + new Date(m.ts * 1000).toLocaleString());
+  head.append(btn('Reply', () => { setQuote(m.text); $('text').focus(); }, 'ghost'),
+    btn('Copy', () => navigator.clipboard.writeText(m.text).then(() => note('Copied.')), 'ghost'));
+  const bubble = auto('div', 'bubble');
+  bubble.innerHTML = m.html; // escaped by the server
+  bubble.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  bubble.querySelectorAll('pre').forEach(pre => {
+    pre.append(btn('Copy', () => navigator.clipboard.writeText(pre.querySelector('code').textContent)
+      .then(() => note('Copied.')), 'copy'));
+  });
+  return el('div', 'msg ' + role, head, bubble);
+}
 
-  const current = s.current;
+async function drawFind() {
+  const q = $('find').value.trim();
+  if (!q) return drawChats();
+  const data = await call('search?' + query({q}));
+  if (data) $('chats').replaceChildren(...data.hits.map(h => chatButton(h, h.snippet)));
+}
+function drawChats() {
+  $('chats').replaceChildren(...[...state.chats].reverse().map(c =>
+    chatButton(c, (c.busy ? 'Working… ' : '') + (c.account || ''))));
+}
+
+function draw() {
+  const current = state.current;
+  if (!current) chat = null;
+  if (!$('find').value.trim()) drawChats();
+
+  const names = state.accounts.map(a => a.name + (a.limited ? ':limited' : '')).join();
+  const pinned = current && current.pin || '';
+  if (names + '|' + chat !== accountKey) {
+    accountKey = names + '|' + chat;
+    $('account').replaceChildren(new Option('Auto account', ''),
+      ...state.accounts.map(a => new Option(a.name + (a.limited ? ' (at limit)' : ''), a.name)));
+    $('account').value = current ? pinned : localStorage.pin || '';
+  }
+
+  $('title').textContent = current ? current.title || 'New chat' : 'New chat';
+  $('where').textContent = current && current.account ? current.account + ' · ' + current.project + ' / ' + current.env : '';
   const messages = current ? current.messages : [];
-  $('title').textContent = current ? '#' + current.id + ' ' + current.title : '';
-  const key = JSON.stringify([lang, current && current.id, messages.length]);
+  const key = JSON.stringify([chat, messages.length]);
   if (key !== drawn) {
     drawn = key;
-    $('log').replaceChildren(...messages.map(m => {
-      const role = ['user', 'agent'].includes(m.role) ? m.role : 'system';
-      const box = el('div', '', 'msg ' + role);
-      const head = el('div', {user: '', agent: 'Railway Agent | ', system: ''}[role] + new Date(m.ts * 1000).toLocaleString(), 'who');
-      head.append(btn(t('reply'), () => { setQuote(m.text); $('text').focus(); }));
-      const bubble = el('div', '', 'bubble');
-      bubble.innerHTML = m.html; // escaped by the server
-      bubble.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
-      bubble.querySelectorAll('pre').forEach(pre => {
-        const copy = btn(t('copy'), () => navigator.clipboard.writeText(pre.querySelector('code').textContent), 'copy');
-        pre.append(copy);
-      });
-      box.append(head, bubble);
-      return box;
-    }));
-    filter();
+    if (messages.length) $('log').replaceChildren(...messages.map(message));
+    else $('log').replaceChildren(el('div', 'empty', el('h2', '', 'What should the agent do?'),
+      el('p', '', state.accounts.length ? 'Ask about your projects, deployments or logs. Persian and English both work.'
+        : 'Start by adding a Railway account on the Accounts page.')));
     $('log').scrollTop = $('log').scrollHeight;
   }
   const live = current && current.live;
-  $('live').textContent = live ? [live.text, ...live.tools].join(' | ') : '';
+  $('live').textContent = live ? [live.text, ...live.tools].join(' · ') : '';
   $('approve').hidden = !(current && current.pending && !live);
   $('send').disabled = !!live;
-  $('stop').disabled = !live && !(current && current.pending);
-  $('last').disabled = !!live || !(current && current.has_task);
+  $('stop').hidden = !live && !(current && current.pending);
+  $('last').hidden = !!live || !(current && current.has_task);
+  ['continue', 'rename', 'exporthtml', 'exportmd', 'delete'].forEach(id => $(id).disabled = !current);
 
-  const busy = new Set(s.chats.filter(c => c.busy).map(c => c.id));
+  const busy = new Set(state.chats.filter(c => c.busy).map(c => c.id));
   const finished = [...wasBusy].some(id => !busy.has(id));
   wasBusy = busy;
-  if (finished && document.hidden && window.Notification && Notification.permission === 'granted') new Notification(t('answered'));
+  if (finished && document.hidden && window.Notification && Notification.permission === 'granted')
+    new Notification('The Railway Agent answered');
 }
 
 async function refresh() {
   clearTimeout(timer);
+  const asked = chat;
   try {
-    const state = await api('state');
+    const data = await api('state' + (asked ? '?chat=' + asked : ''));
+    if (asked !== chat) return; // the user switched chats while this was loading
+    state = data;
     show(true);
-    draw(state);
+    draw();
     timer = setTimeout(refresh, wasBusy.size ? 2000 : 15000);
   } catch (error) {
     if (!$('app').hidden) timer = setTimeout(refresh, 5000);
     else show(false);
   }
 }
-async function loadPrompts() {
-  const data = await get('prompts');
+
+let sending = false;
+async function send() {
+  const text = $('text').value.trim();
+  if ((!text && !quote) || $('send').disabled || sending) return;
+  sending = true;
+  const data = await call('ask', {chat, text, quote, account: $('account').value});
+  sending = false;
   if (!data) return;
-  $('prompts').replaceChildren(new Option(t('savedprompts'), ''),
-    ...data.prompts.map(p => new Option(p.slice(0, 80), p)));
+  $('text').value = '';
+  openChat(data.chat);
+}
+async function onChat(path, extra) {
+  const data = await call(path, {chat, ...extra});
+  if (data) refresh();
+  return data;
+}
+async function loadPrompts() {
+  const data = await call('prompts');
+  if (!data) return;
+  $('prompts').replaceChildren(new Option('Saved prompts', ''), ...data.prompts.map(p => new Option(p.slice(0, 60), p)));
+  $('dropprompt').hidden = true;
 }
 
-/* ---------------- services ---------------- */
+/* ---------------- accounts ---------------- */
+
+const money = n => '$' + Number(n).toFixed(2);
+const stat = (label, value) => el('div', 'stat', el('span', 'muted', label), el('b', '', value));
+
+function usageBlock(w) {
+  const block = el('div', '', auto('b', '', w.name), el('span', 'muted', w.plan ? ' · ' + w.plan : ''));
+  const b = w.billing, a = w.agent;
+  if (b) {
+    block.append(stat('Credits left', money(b.remainingUsageCreditBalance)), stat('Used this period', money(b.currentUsage)));
+    if (b.isTrialing) block.append(stat('Trial days left', b.trialDaysRemaining));
+    if (b.hasExhaustedFreePlan) block.append(el('div', 'bad', 'Free plan used up'));
+  }
+  if (a) {
+    block.append(stat('Agent usage', money(a.totalUsedCents / 100) + (a.hardLimitCents != null ? ' of ' + money(a.hardLimitCents / 100) : '')));
+    if (a.hardLimitCents) {
+      const meter = el('div', 'meter', el('i'));
+      meter.firstChild.style.width = Math.min(100, a.totalUsedCents / a.hardLimitCents * 100) + '%';
+      block.append(meter, stat('Agent limit left', money(Math.max(0, a.hardLimitCents - a.totalUsedCents) / 100)));
+    }
+    block.append(stat('Resets', new Date(a.billingPeriodEnd).toLocaleDateString()));
+  }
+  if (!b) block.append(el('div', 'muted', 'Credits are not readable with this token.'));
+  return block;
+}
+
+async function loadAccounts(fresh) {
+  if (!$('accounts').children.length) $('accounts').replaceChildren(el('p', 'muted', 'Loading usage…'));
+  const data = await call('accounts' + (fresh ? '?fresh=1' : ''));
+  if (!data) return;
+  const change = async (name, fields) => { if (await call('account', {name, ...fields})) { loadAccounts(); refresh(); } };
+  $('accounts').replaceChildren(...data.accounts.map(a => {
+    const limited = a.blocked_until * 1000 > Date.now();
+    const toggle = el('input');
+    toggle.type = 'checkbox';
+    toggle.checked = a.auto;
+    toggle.onchange = () => change(a.name, {auto: toggle.checked});
+    const card = el('div', 'card',
+      el('div', 'row', auto('h2', 'grow', a.name), el('span', 'badge ' + (limited ? 'bad' : a.running ? 'busy' : 'ok'),
+        limited ? 'At limit' : a.running ? a.running + ' running' : 'Ready')),
+      el('div', 'muted ltr', a.email || ''),
+      a.project ? stat('Agent project', a.project + ' / ' + a.env) : null,
+      ...a.workspaces.map(usageBlock),
+      a.error ? el('div', 'bad', a.error) : null,
+      limited ? el('small', 'muted', 'Paused until ' + new Date(a.blocked_until * 1000).toLocaleTimeString() + ': ' + a.last_error) : null,
+      el('div', 'row', el('label', 'check grow', toggle, 'Auto switch'),
+        limited ? btn('Try again now', () => change(a.name, {unblock: true})) : null,
+        btn('Remove', () => sure('Remove account ' + a.name + '?') && change(a.name, {delete: true}), 'danger')));
+    return card;
+  }));
+  if (!data.accounts.length) $('accounts').replaceChildren(el('p', 'muted', 'No accounts yet.'));
+}
+
+/* ---------------- projects ---------------- */
+
+const where = () => ({account: $('paccount').value, project: project.id, env: $('penv').value});
+
+function fillAccounts(select) {
+  const value = select.value;
+  select.replaceChildren(...(state ? state.accounts : []).map(a => new Option(a.name, a.name)));
+  if (value) select.value = value;
+}
+
+async function loadProjects() {
+  project = null;
+  $('projectview').hidden = true;
+  $('projectlist').hidden = false;
+  if (!$('paccount').value) return $('projects').replaceChildren(el('p', 'muted', 'Add an account first.'));
+  const account = $('paccount').value;
+  $('projects').replaceChildren(el('p', 'muted', 'Loading projects…'));
+  const data = await call('projects?' + query({account}));
+  if (account !== $('paccount').value) return;
+  projects = data ? data.projects : [];
+  drawProjects();
+}
+function drawProjects() {
+  const q = $('pfilter').value.toLowerCase();
+  const rows = projects.filter(p => (p.name + ' ' + p.description).toLowerCase().includes(q));
+  $('projects').replaceChildren(...rows.map(p => el('div', 'card', auto('h2', '', p.name),
+    auto('div', 'muted', p.description), el('small', 'muted', p.workspace + ' · ' + p.envs.map(e => e.name).join(', ')),
+    el('div', 'row', btn('Open', () => openProject(p), 'primary')))));
+  if (!rows.length) $('projects').replaceChildren(el('p', 'muted', 'No projects.'));
+}
+function openProject(p) {
+  project = p;
+  $('projectlist').hidden = true;
+  $('projectview').hidden = false;
+  $('pname').textContent = p.name;
+  $('penv').replaceChildren(...p.envs.map(e => new Option(e.name, e.id)));
+  loadServices();
+}
 
 async function loadServices() {
-  const data = await get('services');
-  if (!data) return;
-  $('panel').replaceChildren();
-  $('services').replaceChildren(...data.services.map(serviceCard));
-  if (!data.services.length) $('services').append(el('div', t('empty'), 'card'));
+  const at = where();
+  $('services').replaceChildren(el('p', 'muted', 'Loading services…'));
+  const data = await call('services?' + query(at));
+  if (!project || project.id !== at.project || $('penv').value !== at.env) return;
+  $('services').replaceChildren(...(data ? data.services : []).map(s => serviceCard(s, at)));
+  if (data && !data.services.length) $('services').replaceChildren(el('p', 'muted', 'No services yet.'));
 }
 
-function serviceCard(s) {
-  const card = el('div', '', 'card');
+function form(title, fields, submit) {
+  const inputs = {};
+  const node = el('form');
+  fields.forEach(([key, label, value]) => {
+    inputs[key] = el('input');
+    inputs[key].value = value;
+    inputs[key].dir = 'ltr';
+    node.append(el('label', '', label, inputs[key]));
+  });
+  node.append(el('button', 'primary', 'Confirm'));
+  node.onsubmit = async e => {
+    e.preventDefault();
+    const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
+    if (await submit(values)) { $('dialog').close(); loadServices(); }
+  };
+  dialog(title, node);
+}
+
+function serviceCard(s, at) {
   const latest = s.latestDeployment;
-  const name = el('b', s.serviceName, 'grow');
-  name.dir = 'auto';
-  card.append(row(name, el('span', latest ? latest.status : '-', 'badge ' + (latest ? latest.status : ''))));
-  const source = s.source && (s.source.repo || s.source.image);
-  if (source) card.append(el('div', source, 'ltr'));
-  [...s.domains.serviceDomains, ...s.domains.customDomains].forEach(d => {
-    const link = el('a', d.domain, 'ltr');
+  const service = s.serviceId;
+  const links = [...s.domains.serviceDomains, ...s.domains.customDomains].map(d => {
+    const link = el('a', 'ltr', d.domain);
     link.href = 'https://' + d.domain;
     link.target = '_blank';
     link.rel = 'noopener';
-    card.append(link);
+    return link;
   });
-  const id = s.serviceId;
-  card.append(row(
-    btn(t('deployments'), () => showDeployments(s)),
-    btn(t('variables'), () => showVariables(id, s.serviceName)),
-    btn(t('deploy'), () => confirm(t('sure')) && act('action', {action: 'deploy', service: id})),
-    btn(t('domain'), async () => {
-      const port = prompt(t('port'), '8080');
-      if (port !== null && await act('domain', {service: id, port})) loadServices();
-    }),
-    btn(t('connect'), async () => {
-      const repo = prompt(t('repo'));
-      if (!repo) return;
-      const branch = prompt(t('branch'), 'main');
-      if (branch !== null && await act('connect', {service: id, repo, branch})) loadServices();
-    })));
-  return card;
+  return el('div', 'card',
+    el('div', 'row', auto('h2', 'grow', s.serviceName), el('span', 'badge ' + (latest ? latest.status : ''), latest ? latest.status : 'No deployment')),
+    el('div', 'muted ltr', (s.source && (s.source.repo || s.source.image)) || ''),
+    ...links,
+    el('div', 'row',
+      btn('Deployments', () => showDeployments(s, at), 'primary'),
+      btn('Variables', () => showVariables(at, service, s.serviceName)),
+      btn('Deploy latest', async () => sure('Deploy the latest version of ' + s.serviceName + '?')
+        && await call('action', {...at, action: 'deploy', service}) && loadServices()),
+      btn('Add domain', () => form('Add a domain', [['port', 'App port (empty = automatic)', '']],
+        v => call('domain', {...at, service, ...v}))),
+      btn('Connect repo', () => form('Connect a repository', [['repo', 'Repository (owner/name)', ''], ['branch', 'Branch', 'main']],
+        v => call('connect', {...at, service, ...v})))));
 }
 
-function panel(title) {
-  const card = el('div', '', 'card');
-  card.append(row(el('b', title, 'grow'), btn(t('close'), () => $('panel').replaceChildren())));
-  $('panel').replaceChildren(card);
-  card.scrollIntoView({behavior: 'smooth'});
-  return card;
-}
-
-async function showDeployments(service) {
-  const data = await get('deployments?service=' + encodeURIComponent(service.serviceId));
+async function showDeployments(s, at) {
+  const data = await call('deployments?' + query({...at, service: s.serviceId}));
   if (!data) return;
-  const card = panel(service.serviceName + ' | ' + t('deployments'));
   const output = el('div');
-  data.deployments.forEach(d => {
-    const actions = [el('span', d.status, 'badge ' + d.status), el('small', new Date(d.createdAt).toLocaleString(), 'grow'),
-      btn(t('build'), () => showLogs(output, d.id, 'build')), btn(t('runlog'), () => showLogs(output, d.id, 'deploy'))];
-    const run = kind => () => confirm(t('sure')) && act('action', {action: kind, id: d.id});
-    if (d.canRedeploy) actions.push(btn(t('redeploy'), run('redeploy')));
-    if (d.status === 'SUCCESS') actions.push(btn(t('restart'), run('restart')), btn(t('stop'), run('stop'), 'danger'));
-    if (d.canRollback) actions.push(btn(t('rollback'), run('rollback')));
-    card.append(row(...actions));
+  const rows = data.deployments.map(d => {
+    const run = (kind, label) => btn(label, async () => {
+      if (sure(label + ' this deployment?') && await call('action', {...at, action: kind, id: d.id})) showDeployments(s, at);
+    });
+    return el('div', 'row', el('span', 'badge ' + d.status, d.status), el('small', 'grow', new Date(d.createdAt).toLocaleString()),
+      btn('Build logs', () => showLogs(output, at, d.id, 'build')), btn('Deploy logs', () => showLogs(output, at, d.id, 'deploy')),
+      d.canRedeploy ? run('redeploy', 'Redeploy') : null,
+      d.status === 'SUCCESS' ? run('restart', 'Restart') : null,
+      d.status === 'SUCCESS' ? run('stop', 'Stop') : null,
+      d.canRollback ? run('rollback', 'Rollback') : null);
   });
-  if (!data.deployments.length) card.append(el('div', t('empty')));
-  card.append(output);
+  dialog(s.serviceName + ' · Deployments', ...rows, rows.length ? output : el('p', 'muted', 'No deployments.'));
 }
 
-async function showLogs(output, id, kind) {
-  const data = await get('logs?kind=' + kind + '&id=' + encodeURIComponent(id));
+async function showLogs(output, at, id, kind) {
+  const data = await call('logs?' + query({account: at.account, kind, id}));
   if (!data) return;
-  const text = data.logs.map(l => l.timestamp + ' ' + l.message).join('\n') || t('empty');
-  const pre = el('pre', text);
-  pre.style.maxHeight = '50vh';
-  output.replaceChildren(btn(t('toagent'), () => {
+  const text = data.logs.map(l => l.timestamp + ' ' + l.message).join('\n') || 'No logs.';
+  output.replaceChildren(btn('Send logs to the agent', () => {
+    $('dialog').close();
+    openChat(null);
     setQuote(text.slice(-5500));
-    tab(false);
+    location.hash = 'chat';
     $('text').focus();
-  }), pre);
+  }), el('pre', '', text));
 }
 
-async function showVariables(service, title) {
-  const data = await get('variables?service=' + encodeURIComponent(service));
+async function showVariables(at, service, title) {
+  const data = await call('variables?' + query({...at, service}));
   if (!data) return;
-  const card = panel((title || t('shared')) + ' | ' + t('variables'));
-  const reload = () => showVariables(service, title);
+  const reload = () => showVariables(at, service, title);
   const editor = (name, value) => {
-    const key = el('input'), field = el('input', '', 'grow');
+    const key = el('input'), field = el('input', 'grow');
     key.value = name; key.dir = 'ltr'; key.placeholder = 'NAME'; key.readOnly = !!name;
     field.value = value; field.dir = 'ltr'; field.type = name ? 'password' : 'text'; field.placeholder = 'value';
-    const save = btn(t('save'), async () => {
-      if (await act('variables', {service, name: key.value, value: field.value})) reload();
+    const save = btn('Save', async () => {
+      if (await call('variables', {...at, service, name: key.value, value: field.value})) reload();
     }, 'primary');
-    if (!name) return row(key, field, save);
-    return row(key, field,
-      btn(t('show'), () => field.type = field.type === 'password' ? 'text' : 'password'), save,
-      btn(t('delete'), async () => {
-        if (confirm(t('sure')) && await act('variables', {service, name, delete: true})) reload();
-      }, 'danger'));
+    return el('div', 'row', key, field,
+      name ? btn('Show', () => field.type = field.type === 'password' ? 'text' : 'password') : null, save,
+      name ? btn('Delete', async () => {
+        if (sure('Delete ' + name + '?') && await call('variables', {...at, service, name, delete: true})) reload();
+      }, 'danger') : null);
   };
-  Object.keys(data.variables).sort().forEach(name => card.append(editor(name, data.variables[name])));
-  card.append(editor('', ''));
+  dialog(title + ' · Variables', ...Object.keys(data.variables).sort().map(n => editor(n, data.variables[n])),
+    el('b', '', 'Add a variable'), editor('', ''));
 }
 
-/* ---------------- events ---------------- */
+/* ---------------- new project ---------------- */
 
-async function send() {
-  const text = $('text').value.trim();
-  if ((!text && !quote) || $('send').disabled) return;
-  if (await act('ask', {text, quote})) { $('text').value = ''; setQuote(''); }
+async function loadWorkspaces() {
+  const f = $('create').elements;
+  f.workspace.replaceChildren();
+  const account = f.account.value;
+  if (!account) return;
+  const data = await call('workspaces?' + query({account}));
+  if (data && account === f.account.value) f.workspace.replaceChildren(...data.workspaces.map(w => new Option(w.name, w.id)));
 }
-$('signin').onsubmit = async e => {
-  e.preventDefault();
-  if (await act('signin', {password: $('password').value})) { $('password').value = ''; loadPrompts(); }
-};
-$('add').onsubmit = async e => {
-  e.preventDefault();
-  if (await act('accounts', {token: $('token').value, name: $('name').value})) e.target.reset();
-};
+
 $('create').onsubmit = async e => {
   e.preventDefault();
-  if (await act('service', {repo: $('repo').value, branch: $('branch').value, name: $('sname').value})) {
-    e.target.reset();
-    loadServices();
+  const f = e.target.elements;
+  const values = Object.fromEntries(new FormData(e.target));
+  values.databases = new FormData(e.target).getAll('databases');
+  ['public', 'pr_deploys', 'domain'].forEach(k => values[k] = f[k].checked);
+  $('createbutton').disabled = true;
+  $('steps').replaceChildren(el('li', 'muted', 'Creating… this can take a minute.'));
+  const data = await call('create-project', values);
+  $('createbutton').disabled = false;
+  if (!data) return $('steps').replaceChildren();
+  $('steps').replaceChildren(...data.steps.map(s => el('li', s.error ? 'bad' : 'ok', s.step + (s.error ? ': ' + s.error : ' done'))));
+  $('paccount').value = values.account;
+  loadProjects();
+};
+
+/* ---------------- navigation and events ---------------- */
+
+function route() {
+  const page = ['projects', 'accounts'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'chat';
+  document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== 'page-' + page);
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
+  if ($('app').hidden) return;
+  if (page === 'accounts') loadAccounts();
+  if (page === 'projects') { fillAccounts($('paccount')); if (!project) loadProjects(); }
+}
+async function start() {
+  await refresh();
+  if (!$('app').hidden) { loadPrompts(); route(); }
+}
+
+$('signin').onsubmit = async e => {
+  e.preventDefault();
+  if (await call('signin', {password: $('password').value})) { $('password').value = ''; start(); }
+};
+$('signout').onclick = async () => { await call('signout', {}); clearTimeout(timer); show(false); };
+$('add').onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target;
+  if (await call('accounts', {token: $('token').value, name: $('name').value})) {
+    form.reset();
+    await refresh();
+    loadAccounts(true);
   }
 };
-$('load').onclick = async () => {
-  const data = await get('projects');
-  if (!data) return;
-  const options = [new Option(t('choose'), '')];
-  data.projects.forEach(p => p.envs.forEach(env => options.push(
-    new Option(p.name + ' (' + p.workspace + ') / ' + env.name, JSON.stringify({id: p.id, env: env.name})))));
-  $('project').replaceChildren(...options);
-  $('project').hidden = false;
-};
-$('project').onchange = async e => {
-  if (e.target.value && await act('project', JSON.parse(e.target.value))) {
-    $('services').replaceChildren();
-    $('panel').replaceChildren();
-    if (!$('manageview').hidden) loadServices();
-  }
-};
-let findTimer;
-$('find').oninput = () => {
-  clearTimeout(findTimer);
-  findTimer = setTimeout(async () => {
-    const q = $('find').value.trim();
-    const data = q ? await get('search?q=' + encodeURIComponent(q)) : {hits: []};
-    if (data) $('hits').replaceChildren(...data.hits.map(h => item('#' + h.id + ' ' + h.title, h.snippet, false, () => openChat(h.id))));
-  }, 300);
-};
-$('new').onclick = () => { setQuote(''); tab(false); act('new', {}); };
-$('clean').onclick = () => { setQuote(''); tab(false); act('new', {clean: true}); };
-$('rename').onclick = () => {
-  if (!last || !last.current) return;
-  const title = prompt(t('newname'), last.current.title);
-  if (title) act('rename', {id: last.current.id, title});
-};
-$('delete').onclick = () => last && last.current && confirm(t('sure')) && act('delete-chat', {id: last.current.id});
-$('prompts').onchange = e => { if (e.target.value) $('text').value = e.target.value; };
-$('saveprompt').onclick = async () => { if (await act('prompts', {text: $('text').value})) loadPrompts(); };
-$('dropprompt').onclick = async () => {
-  if ($('prompts').value && await act('prompts', {text: $('prompts').value, delete: true})) loadPrompts();
-};
-$('send').onclick = send;
-$('text').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); };
-$('allow').onclick = () => act('decide', {allow: true});
-$('deny').onclick = () => act('decide', {allow: false});
-$('stop').onclick = () => act('stop', {});
-$('last').onclick = () => act('last', {});
-$('unquote').onclick = () => setQuote('');
-$('search').oninput = filter;
-$('export').onclick = () => location.href = '/api/export';
-$('exportall').onclick = () => location.href = '/api/export?all=1';
-$('markdown').onclick = () => location.href = '/api/markdown';
-$('menu').onclick = $('closemenu').onclick = () => $('side').classList.toggle('open');
-$('tabchat').onclick = () => tab(false);
-$('tabmanage').onclick = () => { tab(true); if (!$('services').children.length) loadServices(); };
+$('refreshusage').onclick = () => loadAccounts(true);
+$('paccount').onchange = loadProjects;
+$('pfilter').oninput = drawProjects;
+$('back').onclick = () => { project = null; $('projectview').hidden = true; $('projectlist').hidden = false; };
+$('penv').onchange = loadServices;
 $('reload').onclick = loadServices;
-$('shared').onclick = () => showVariables('', '');
-$('lang').onclick = () => {
-  lang = localStorage.lang = lang === 'fa' ? 'en' : 'fa';
-  translate(); loadPrompts(); $('services').replaceChildren(); $('panel').replaceChildren(); refresh();
+$('shared').onclick = () => showVariables(where(), '', 'Shared');
+$('useagent').onclick = () => call('agent-project', {account: $('paccount').value, project: project.id,
+  env_name: $('penv').selectedOptions[0].text});
+$('addservice').onclick = () => {
+  const at = where();
+  form('Add a service from GitHub', [['repo', 'Repository (owner/name)', ''], ['branch', 'Branch', 'main']],
+    v => call('service', {...at, ...v}));
 };
+$('newproject').onclick = () => {
+  if (!state.accounts.length) return note('Add an account first.');
+  $('steps').replaceChildren();
+  fillAccounts($('create').elements.account);
+  $('create').elements.account.value = $('paccount').value;
+  $('wizard').showModal();
+  loadWorkspaces();
+};
+$('create').elements.account.onchange = loadWorkspaces;
+document.querySelector('[data-close]').onclick = () => $('wizard').close();
+
+$('new').onclick = () => { openChat(null); $('text').focus(); };
+$('menu').onclick = () => $('side').classList.toggle('open');
+let findTimer;
+$('find').oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(drawFind, 300); };
+$('send').onclick = send;
+$('text').onkeydown = e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+};
+$('account').onchange = () => localStorage.pin = $('account').value;
+$('prompts').onchange = e => {
+  if (e.target.value) $('text').value = e.target.value;
+  $('dropprompt').hidden = !e.target.value;
+};
+$('saveprompt').onclick = async () => { if (await call('prompts', {text: $('text').value})) loadPrompts(); };
+$('dropprompt').onclick = async () => { if (await call('prompts', {text: $('prompts').value, delete: true})) loadPrompts(); };
+$('allow').onclick = () => onChat('decide', {allow: true});
+$('deny').onclick = () => onChat('decide', {allow: false});
+$('stop').onclick = () => onChat('stop');
+$('last').onclick = () => onChat('last');
+$('unquote').onclick = () => setQuote('');
+$('continue').onclick = async () => { const data = await call('continue', {chat}); if (data) openChat(data.chat); };
+$('rename').onclick = () => {
+  const title = prompt('New title', state.current.title);
+  if (title) onChat('rename', {title});
+};
+$('delete').onclick = async () => { if (sure('Delete this chat?') && await call('delete-chat', {chat})) openChat(null); };
+$('exporthtml').onclick = () => location.href = '/api/export?chat=' + chat;
+$('exportmd').onclick = () => location.href = '/api/export?format=md&chat=' + chat;
+$('exportall').onclick = () => location.href = '/api/export?all=1';
 $('notify').onclick = () => window.Notification && Notification.requestPermission();
+document.querySelector('.menu div').onclick = () => document.querySelector('.menu').open = false;
 $('theme').onclick = () => {
   const root = document.documentElement;
-  root.dataset.theme = localStorage.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+  root.dataset.theme = localStorage.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
 };
-$('signout').onclick = async () => { await act('signout', {}); clearTimeout(timer); show(false); };
-document.documentElement.dataset.theme = localStorage.theme || 'dark';
-translate();
-refresh().then(() => { if (!$('app').hidden) loadPrompts(); });
+document.documentElement.dataset.theme = localStorage.theme || 'light';
+window.onhashchange = route;
+route();
+start();

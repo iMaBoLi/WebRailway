@@ -4,13 +4,12 @@ Railway Agent chat and project management in the browser.
 
 ## Features
 
-- Several Railway accounts, project and environment selection.
-- Agent chat with approvals, stop, check result, quoting, handoff between conversations.
-- Conversations: rename, delete, search, export as HTML or Markdown.
-- Saved prompts and browser notification when an answer is ready.
-- Services: status, deployments, build and deploy logs, redeploy, restart, stop, rollback.
-- Variables, domains, new service from GitHub, connect a repository.
-- Send logs to the agent. Persian and English interface, dark and light theme.
+- Accounts dashboard: several accounts, remaining credits and agent usage, auto switch on limits.
+- Chats run in parallel, each on its own account; history is handed over when the account changes.
+- Enter sends, Persian text is shown right to left, English interface, light and dark theme.
+- Approvals, stop, check result, reply quoting, rename, delete, search, export, saved prompts.
+- New project wizard: workspace, environment, databases, GitHub app, variables, domain.
+- Services: deployments, logs, redeploy, restart, stop, rollback, variables, domains.
 
 ## Variables
 

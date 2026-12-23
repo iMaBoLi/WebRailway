@@ -1,85 +1,139 @@
 <!doctype html>
-<html lang="fa" dir="rtl" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WebRailway</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<form id="signin" hidden>
+<form id="signin" class="card" hidden>
   <h1>WebRailway</h1>
-  <input id="password" type="password" data-ph="password" autocomplete="current-password" required>
-  <button class="primary" data-t="signin"></button>
+  <p class="muted">Sign in to your dashboard</p>
+  <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+  <button class="primary">Sign in</button>
 </form>
+
 <div id="app" hidden>
-  <aside id="side">
-    <button id="closemenu" data-t="close"></button>
-    <h2 data-t="accounts"></h2>
-    <div id="accounts" style="display:contents"></div>
-    <form id="add" style="display:contents">
-      <input id="token" type="password" data-ph="token" autocomplete="off" required>
-      <div class="row"><input id="name" class="grow" data-ph="optname"><button data-t="add"></button></div>
-      <small><a href="https://railway.com/account/tokens" target="_blank" rel="noopener" data-t="maketoken"></a></small>
-    </form>
-    <h2 data-t="project"></h2>
-    <button id="load" data-t="load"></button>
-    <select id="project" hidden></select>
-    <h2 data-t="chats"></h2>
-    <button id="new" data-t="newchat"></button>
-    <button id="clean" data-t="cleanchat"></button>
-    <input id="find" type="search" data-ph="searchall" dir="auto">
-    <div id="hits" style="display:contents"></div>
-    <div id="chats" style="display:contents"></div>
-    <h2 data-t="site"></h2>
-    <button id="lang">فارسی / English</button>
-    <button id="theme" data-t="theme"></button>
-    <button id="notify" data-t="notify"></button>
-    <button id="signout" data-t="signout"></button>
-  </aside>
-  <main>
-    <header>
-      <button id="menu" data-t="menu"></button>
-      <button id="tabchat" class="tab on" data-t="chat"></button>
-      <button id="tabmanage" class="tab" data-t="services"></button>
-      <b id="title" class="grow" dir="auto"></b>
-    </header>
-    <section id="chatview">
-      <div class="row" style="padding:8px 14px 0">
-        <input id="search" class="grow" type="search" data-ph="search" dir="auto">
-        <button id="rename" data-t="rename"></button>
-        <button id="delete" class="danger" data-t="delete"></button>
-        <button id="export">HTML</button>
-        <button id="exportall" data-t="htmlall"></button>
-        <button id="markdown">Markdown</button>
-      </div>
+  <nav>
+    <b class="brand">WebRailway</b>
+    <a href="#chat" data-page="chat">Chat</a>
+    <a href="#projects" data-page="projects">Projects</a>
+    <a href="#accounts" data-page="accounts">Accounts</a>
+    <span class="grow"></span>
+    <button id="theme" class="ghost">Theme</button>
+    <button id="signout" class="ghost">Sign out</button>
+  </nav>
+
+  <section id="page-chat" class="page chat">
+    <aside id="side">
+      <button id="new" class="primary">+ New chat</button>
+      <input id="find" type="search" placeholder="Search all chats" dir="auto">
+      <div id="chats" class="list"></div>
+    </aside>
+    <div class="thread">
+      <header>
+        <button id="menu" class="ghost">Chats</button>
+        <div class="grow heading"><b id="title" dir="auto"></b><small id="where" class="muted"></small></div>
+        <details class="menu"><summary>More</summary><div>
+          <button id="continue">Continue in a new chat</button>
+          <button id="rename">Rename</button>
+          <button id="exporthtml">Export HTML</button>
+          <button id="exportmd">Export Markdown</button>
+          <button id="exportall">Export all chats</button>
+          <button id="notify">Enable notifications</button>
+          <button id="delete" class="danger">Delete chat</button>
+        </div></details>
+      </header>
       <div id="log"></div>
-      <footer>
-        <div id="live" class="who" dir="auto"></div>
-        <div class="row" id="approve" hidden><span data-t="approval"></span><button id="allow" class="primary" data-t="allow"></button><button id="deny" data-t="deny"></button></div>
-        <div class="row" id="quotebar" hidden><small id="quote" class="grow" dir="auto"></small><button id="unquote" data-t="unquote"></button></div>
-        <div class="row"><select id="prompts" class="grow"></select><button id="saveprompt" data-t="saveprompt"></button><button id="dropprompt" data-t="dropprompt"></button></div>
-        <textarea id="text" rows="2" dir="auto" data-ph="ask"></textarea>
-        <div class="row"><span class="grow"></span><button id="last" data-t="check"></button><button id="stop" data-t="stop"></button><button id="send" class="primary" data-t="send"></button></div>
-      </footer>
-    </section>
-    <section id="manageview" hidden>
-      <div id="manage">
-        <div class="card">
-          <div class="row"><button id="reload" class="primary" data-t="refresh"></button><button id="shared" data-t="shared"></button></div>
-          <form id="create" class="row">
-            <input id="repo" class="grow" data-ph="repo" dir="ltr" required>
-            <input id="branch" data-ph="branch" dir="ltr">
-            <input id="sname" data-ph="optname" dir="ltr">
-            <button data-t="create"></button>
-          </form>
+      <div class="composer">
+        <div id="live" class="muted" dir="auto"></div>
+        <div id="approve" class="banner" hidden><span class="grow">The agent wants your approval.</span><button id="allow" class="primary">Allow</button><button id="deny">Deny</button></div>
+        <div id="quotebar" class="banner" hidden><small id="quote" class="grow" dir="auto"></small><button id="unquote" class="ghost">Remove</button></div>
+        <div class="box">
+          <textarea id="text" rows="2" dir="auto" placeholder="Message the Railway Agent"></textarea>
+          <div class="row">
+            <select id="account" title="Account used for this chat"></select>
+            <select id="prompts" title="Saved prompts"></select>
+            <button id="saveprompt" class="ghost">Save prompt</button>
+            <button id="dropprompt" class="ghost" hidden>Remove prompt</button>
+            <span class="grow"></span>
+            <button id="last" class="ghost">Check result</button>
+            <button id="stop">Stop</button>
+            <button id="send" class="primary">Send</button>
+          </div>
         </div>
-        <div id="panel"></div>
-        <div id="services"></div>
+        <small class="muted">Enter to send, Shift+Enter for a new line</small>
       </div>
-    </section>
-  </main>
+    </div>
+  </section>
+
+  <section id="page-projects" class="page scroll">
+    <div class="wrap">
+      <div class="row"><h1 class="grow">Projects</h1><select id="paccount"></select><button id="newproject" class="primary">+ New project</button></div>
+      <div id="projectlist">
+        <input id="pfilter" type="search" placeholder="Filter projects" dir="auto">
+        <div id="projects" class="grid"></div>
+      </div>
+      <div id="projectview" hidden>
+        <div class="row"><button id="back" class="ghost">&larr; All projects</button><h2 id="pname" class="grow" dir="auto"></h2><select id="penv"></select></div>
+        <div class="row"><button id="addservice">Add service from GitHub</button><button id="shared">Shared variables</button><button id="useagent">Use for the agent</button><button id="reload" class="ghost">Refresh</button></div>
+        <div id="services" class="grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="page-accounts" class="page scroll">
+    <div class="wrap">
+      <div class="row"><h1 class="grow">Accounts</h1><button id="refreshusage">Refresh usage</button></div>
+      <form id="add" class="card">
+        <b>Add a Railway account</b>
+        <div class="row">
+          <input id="token" class="grow" type="password" placeholder="Account token" autocomplete="off" required>
+          <input id="name" placeholder="Name (optional)">
+          <button class="primary">Add account</button>
+        </div>
+        <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
+      </form>
+      <p class="muted">Chats set to Auto move to another account that has "Auto switch" on when one reaches a limit. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
+      <div id="accounts" class="grid"></div>
+    </div>
+  </section>
 </div>
+
+<dialog id="dialog"></dialog>
+<dialog id="wizard">
+  <form id="create">
+    <div class="row"><h2 class="grow">New project</h2><button type="button" class="ghost" data-close>Close</button></div>
+    <fieldset><legend>Project</legend>
+      <label>Account<select name="account" required></select></label>
+      <label>Workspace<select name="workspace"></select></label>
+      <label>Name<input name="name" required dir="auto" maxlength="60"></label>
+      <label>Description<input name="description" dir="auto"></label>
+      <label>Environment<input name="env_name" value="production" dir="ltr"></label>
+      <label class="check"><input type="checkbox" name="public"> Public project</label>
+      <label class="check"><input type="checkbox" name="pr_deploys"> Deploy pull requests</label>
+    </fieldset>
+    <fieldset><legend>Databases</legend>
+      <label class="check"><input type="checkbox" name="databases" value="postgres"> PostgreSQL</label>
+      <label class="check"><input type="checkbox" name="databases" value="redis"> Redis</label>
+      <label class="check"><input type="checkbox" name="databases" value="mysql"> MySQL</label>
+      <label class="check"><input type="checkbox" name="databases" value="mongo"> MongoDB</label>
+    </fieldset>
+    <fieldset><legend>App from GitHub (optional)</legend>
+      <label>Repository<input name="repo" placeholder="owner/name" dir="ltr"></label>
+      <label>Branch<input name="branch" value="main" dir="ltr"></label>
+      <label>Root directory<input name="root" placeholder="/" dir="ltr"></label>
+      <label>Variables<textarea name="variables" rows="3" placeholder="NAME=value" dir="ltr"></textarea></label>
+      <label class="check"><input type="checkbox" name="domain" checked> Create a public domain</label>
+      <label>Port<input name="port" inputmode="numeric" placeholder="automatic" dir="ltr"></label>
+    </fieldset>
+    <ul id="steps"></ul>
+    <button class="primary" id="createbutton">Create project</button>
+  </form>
+</dialog>
 <div id="note" hidden dir="auto"></div>
 <script src="/static/app.js"></script>
 </body>

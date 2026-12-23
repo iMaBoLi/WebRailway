@@ -1,12 +1,25 @@
-"""Management routes: services, deployments, logs, variables, domains, conversations, prompts."""
+"""Projects and services: create, deploy, logs, variables, domains."""
+import json
 import re
-import time
 
 from aiohttp import web
 
-from core import (_accounts, _active, _body, _chat, _chats, _fail, _gql, _history, _set_chat,
-                  LIVE, routes)
+import agent
+import railway
+from api import body, db_of, done, fail, routes
+from railway import RailwayError, gql, why
 
+DATABASES = {  # template code -> (service name, variable the app gets)
+    "postgres": ("Postgres", "DATABASE_URL"), "redis": ("Redis", "REDIS_URL"),
+    "mysql": ("MySQL", "MYSQL_URL"), "mongo": ("MongoDB", "MONGO_URL"),
+}
+TEMPLATE = "query($code: String!) { template(code: $code) { id serializedConfig } }"
+DEPLOY_TEMPLATE = """mutation($input: TemplateDeployV2Input!) {
+  templateDeployV2(input: $input) { projectId }
+}"""
+CREATE_PROJECT = """mutation($input: ProjectCreateInput!) {
+  projectCreate(input: $input) { id name environments { edges { node { id name canAccess } } } }
+}"""
 SERVICES = """query($id: String!, $projectId: String) {
   environment(id: $id, projectId: $projectId) { serviceInstances { edges { node {
     serviceId serviceName
@@ -18,12 +31,8 @@ SERVICES = """query($id: String!, $projectId: String) {
 DEPLOYMENTS = """query($input: DeploymentListInput!) {
   deployments(first: 15, input: $input) { edges { node { id status createdAt canRedeploy canRollback } } }
 }"""
-DEPLOY_LOGS = """query($id: String!) {
-  deploymentLogs(deploymentId: $id, limit: 300) { timestamp message severity }
-}"""
-BUILD_LOGS = """query($id: String!) {
-  buildLogs(deploymentId: $id, limit: 300) { timestamp message severity }
-}"""
+DEPLOY_LOGS = "query($id: String!) { deploymentLogs(deploymentId: $id, limit: 300) { timestamp message } }"
+BUILD_LOGS = "query($id: String!) { buildLogs(deploymentId: $id, limit: 300) { timestamp message } }"
 ACTIONS = {
     "redeploy": "mutation($id: String!) { deploymentRedeploy(id: $id) { id } }",
     "restart": "mutation($id: String!) { deploymentRestart(id: $id) }",
@@ -38,209 +47,223 @@ VARIABLES = """query($projectId: String!, $environmentId: String!, $serviceId: S
 }"""
 SET_VARIABLE = "mutation($input: VariableUpsertInput!) { variableUpsert(input: $input) }"
 DELETE_VARIABLE = "mutation($input: VariableDeleteInput!) { variableDelete(input: $input) }"
-ADD_DOMAIN = """mutation($input: ServiceDomainCreateInput!) {
-  serviceDomainCreate(input: $input) { domain }
-}"""
+ADD_DOMAIN = "mutation($input: ServiceDomainCreateInput!) { serviceDomainCreate(input: $input) { domain } }"
 CREATE_SERVICE = "mutation($input: ServiceCreateInput!) { serviceCreate(input: $input) { id name } }"
-CONNECT = """mutation($id: String!, $input: ServiceConnectInput!) {
-  serviceConnect(id: $id, input: $input) { id }
+ROOT_DIRECTORY = """mutation($environmentId: String, $serviceId: String!, $input: ServiceInstanceUpdateInput!) {
+  serviceInstanceUpdate(environmentId: $environmentId, serviceId: $serviceId, input: $input)
 }"""
+CONNECT = "mutation($id: String!, $input: ServiceConnectInput!) { serviceConnect(id: $id, input: $input) { id } }"
 
 
-def _target(request):
-    """Token, project and environment of the active account."""
-    _, account = _active(request.app["core"].DB)
-    if not account or not account.get("env_id"):
-        raise web.HTTPBadRequest(text='{"error": "Add an account and choose a project first"}',
-                                 content_type="application/json")
-    return account["token"], account["project_id"], account["env_id"]
+def _token(request, data):
+    account = agent.accounts(db_of(request)).get(data.get("account"))
+    if not account:
+        raise RailwayError("Choose an account")
+    return account["token"]
 
 
-def _done(note="Done."):
-    return web.json_response({"note": note})
-
-
-def _repo(data):
-    repo = str(data.get("repo", "")).strip().removeprefix("https://github.com/").removesuffix(".git").strip("/")
+def _repo(value):
+    repo = str(value or "").strip().removeprefix("https://github.com/").removesuffix(".git").strip("/")
     return repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) else None
+
+
+def _variables(text):
+    found = {}
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, separator, value = line.partition("=")
+        if not separator or not re.fullmatch(r"[A-Za-z_]\w*", name.strip()):
+            raise RailwayError(f"Variables must be NAME=value lines: {line[:40]}")
+        found[name.strip()] = value.strip()
+    return found
+
+
+@routes.get("/api/projects")
+async def projects_list(request):
+    token = _token(request, request.query)
+    return web.json_response({"projects": await railway.projects(token)})
+
+
+@routes.get("/api/workspaces")
+async def workspaces(request):
+    token = _token(request, request.query)
+    data = await gql(token, railway.WORKSPACES)
+    return web.json_response({"workspaces": data["me"]["workspaces"]})
+
+
+@routes.post("/api/agent-project")
+async def agent_project(request):
+    db, data = db_of(request), await body(request)
+    _token(request, data)
+    found = await railway.projects(agent.accounts(db)[data["account"]]["token"])
+    project = next((p for p in found if p["id"] == data.get("project")), None)
+    if not project or not agent.select(db, data["account"], project, data.get("env_name")):
+        return fail("Project or environment not found")
+    return done(f"The agent of {data['account']} now works in {project['name']}.")
+
+
+@routes.post("/api/create-project")
+async def create_project(request):
+    """Create a project step by step and report what worked."""
+    data = await body(request)
+    token = _token(request, data)
+    name = str(data.get("name", "")).strip()
+    if not name:
+        return fail("Name the project")
+    repo = _repo(data.get("repo"))
+    if str(data.get("repo") or "").strip() and not repo:
+        return fail("Repository must be owner/name")
+    variables = _variables(data.get("variables"))
+    databases = [code for code in data.get("databases") or [] if code in DATABASES]
+    fields = {"name": name, "defaultEnvironmentName": str(data.get("env_name") or "production").strip(),
+              "isPublic": data.get("public") is True, "prDeploys": data.get("pr_deploys") is True}
+    if data.get("description"):
+        fields["description"] = str(data["description"])[:500]
+    if data.get("workspace"):
+        fields["workspaceId"] = data["workspace"]
+    project = (await gql(token, CREATE_PROJECT, {"input": fields}))["projectCreate"]
+    env = railway.environments(project)[0]
+    steps = [{"step": f"Project {project['name']}", "error": ""}]
+
+    async def step(label, work):
+        try:
+            result = await work
+        except Exception as exc:
+            steps.append({"step": label, "error": why(exc)})
+            return None
+        steps.append({"step": label, "error": ""})
+        return result
+
+    async def database(code):
+        template = (await gql(token, TEMPLATE, {"code": code}))["template"]
+        config = template["serializedConfig"]
+        options = {"templateId": template["id"], "projectId": project["id"], "environmentId": env["id"],
+                   "serializedConfig": json.loads(config) if isinstance(config, str) else config}
+        if data.get("workspace"):
+            options["workspaceId"] = data["workspace"]
+        await gql(token, DEPLOY_TEMPLATE, {"input": options})
+        return True
+
+    for code in databases:
+        service, variable = DATABASES[code]
+        if await step(f"Database {service}", database(code)) and repo:
+            variables.setdefault(variable, "${{%s.%s}}" % (service, variable))
+
+    if repo:
+        made = await step(f"Service from {repo}", gql(token, CREATE_SERVICE, {"input": {
+            "projectId": project["id"], "environmentId": env["id"], "source": {"repo": repo},
+            "branch": str(data.get("branch") or "main").strip(), "variables": variables}}))
+        if made:
+            service = made["serviceCreate"]["id"]
+            root = str(data.get("root") or "").strip()
+            if root:
+                if await step(f"Root directory {root}", gql(token, ROOT_DIRECTORY, {
+                        "environmentId": env["id"], "serviceId": service,
+                        "input": {"rootDirectory": root}})):
+                    await step("Deploy with the root directory", gql(token, DEPLOY_LATEST, {
+                        "environmentId": env["id"], "serviceId": service}))
+            if data.get("domain") is True:
+                target = {"environmentId": env["id"], "serviceId": service}
+                if str(data.get("port") or "").isdigit():
+                    target["targetPort"] = int(data["port"])
+                domain = await step("Public domain", gql(token, ADD_DOMAIN, {"input": target}))
+                if domain:
+                    steps[-1]["step"] += f": {domain['serviceDomainCreate']['domain']}"
+    return web.json_response({"project": {"id": project["id"], "name": project["name"], "env": env},
+                              "steps": steps})
 
 
 @routes.get("/api/services")
 async def services(request):
-    token, project, env = _target(request)
-    data = await _gql(token, SERVICES, {"id": env, "projectId": project})
+    q = request.query
+    data = await gql(_token(request, q), SERVICES, {"id": q.get("env"), "projectId": q.get("project")})
     return web.json_response({"services": [
         edge["node"] for edge in data["environment"]["serviceInstances"]["edges"]]})
 
 
 @routes.get("/api/deployments")
 async def deployments(request):
-    token, project, env = _target(request)
-    data = await _gql(token, DEPLOYMENTS, {"input": {
-        "projectId": project, "environmentId": env, "serviceId": request.query.get("service", "")}})
+    q = request.query
+    data = await gql(_token(request, q), DEPLOYMENTS, {"input": {
+        "projectId": q.get("project"), "environmentId": q.get("env"), "serviceId": q.get("service")}})
     return web.json_response({"deployments": [edge["node"] for edge in data["deployments"]["edges"]]})
 
 
 @routes.get("/api/logs")
 async def logs(request):
-    token, _, _ = _target(request)
-    build = request.query.get("kind") == "build"
-    data = await _gql(token, BUILD_LOGS if build else DEPLOY_LOGS, {"id": request.query.get("id", "")})
+    q = request.query
+    build = q.get("kind") == "build"
+    data = await gql(_token(request, q), BUILD_LOGS if build else DEPLOY_LOGS, {"id": q.get("id")})
     return web.json_response({"logs": data["buildLogs" if build else "deploymentLogs"]})
 
 
 @routes.post("/api/action")
 async def action(request):
-    token, _, env = _target(request)
-    data = await _body(request)
-    kind = data.get("action")
+    data = await body(request)
+    token, kind = _token(request, data), data.get("action")
     if kind == "deploy":
-        await _gql(token, DEPLOY_LATEST, {"environmentId": env, "serviceId": str(data.get("service", ""))})
+        await gql(token, DEPLOY_LATEST, {"environmentId": data.get("env"), "serviceId": data.get("service")})
     elif kind in ACTIONS:
-        await _gql(token, ACTIONS[kind], {"id": str(data.get("id", ""))})
+        await gql(token, ACTIONS[kind], {"id": data.get("id")})
     else:
-        return _fail("Unknown action")
-    return _done("Request sent to Railway.")
+        return fail("Unknown action")
+    return done("Request sent to Railway.")
 
 
 @routes.get("/api/variables")
-async def variables(request):
-    token, project, env = _target(request)
-    data = await _gql(token, VARIABLES, {"projectId": project, "environmentId": env,
-                                         "serviceId": request.query.get("service") or None})
+async def variables_list(request):
+    q = request.query
+    data = await gql(_token(request, q), VARIABLES, {
+        "projectId": q.get("project"), "environmentId": q.get("env"), "serviceId": q.get("service") or None})
     return web.json_response({"variables": data["variables"]})
 
 
 @routes.post("/api/variables")
 async def change_variable(request):
-    token, project, env = _target(request)
-    data = await _body(request)
+    data = await body(request)
+    token = _token(request, data)
     name = str(data.get("name", "")).strip()
     if not name:
-        return _fail("Enter a variable name")
-    fields = {"projectId": project, "environmentId": env, "name": name,
+        return fail("Enter a variable name")
+    fields = {"projectId": data.get("project"), "environmentId": data.get("env"), "name": name,
               "serviceId": data.get("service") or None}
     if data.get("delete") is True:
-        await _gql(token, DELETE_VARIABLE, {"input": fields})
-        return _done(f"Deleted {name}.")
-    await _gql(token, SET_VARIABLE, {"input": {**fields, "value": str(data.get("value", ""))}})
-    return _done(f"Saved {name}.")
+        await gql(token, DELETE_VARIABLE, {"input": fields})
+        return done(f"Deleted {name}.")
+    await gql(token, SET_VARIABLE, {"input": {**fields, "value": str(data.get("value", ""))}})
+    return done(f"Saved {name}.")
 
 
 @routes.post("/api/domain")
 async def domain(request):
-    token, _, env = _target(request)
-    data = await _body(request)
-    fields = {"environmentId": env, "serviceId": str(data.get("service", ""))}
-    port = str(data.get("port") or "")
-    if port.isdigit():
-        fields["targetPort"] = int(port)
-    made = (await _gql(token, ADD_DOMAIN, {"input": fields}))["serviceDomainCreate"]
-    return _done(f"Domain: {made['domain']}")
+    data = await body(request)
+    fields = {"environmentId": data.get("env"), "serviceId": data.get("service")}
+    if str(data.get("port") or "").isdigit():
+        fields["targetPort"] = int(data["port"])
+    made = await gql(_token(request, data), ADD_DOMAIN, {"input": fields})
+    return done(f"Domain: {made['serviceDomainCreate']['domain']}")
 
 
 @routes.post("/api/service")
 async def create_service(request):
-    token, project, env = _target(request)
-    data = await _body(request)
-    repo = _repo(data)
+    data = await body(request)
+    repo = _repo(data.get("repo"))
     if not repo:
-        return _fail("Repository must be owner/name")
-    fields = {"projectId": project, "environmentId": env, "source": {"repo": repo},
-              "branch": str(data.get("branch") or "main")}
-    if str(data.get("name", "")).strip():
-        fields["name"] = str(data["name"]).strip()
-    made = (await _gql(token, CREATE_SERVICE, {"input": fields}))["serviceCreate"]
-    return _done(f"Created service {made['name']}.")
+        return fail("Repository must be owner/name")
+    made = await gql(_token(request, data), CREATE_SERVICE, {"input": {
+        "projectId": data.get("project"), "environmentId": data.get("env"), "source": {"repo": repo},
+        "branch": str(data.get("branch") or "main")}})
+    return done(f"Created service {made['serviceCreate']['name']}.")
 
 
 @routes.post("/api/connect")
 async def connect(request):
-    token, _, _ = _target(request)
-    data = await _body(request)
-    repo = _repo(data)
+    data = await body(request)
+    repo = _repo(data.get("repo"))
     if not repo:
-        return _fail("Repository must be owner/name")
-    await _gql(token, CONNECT, {"id": str(data.get("service", "")),
-                                "input": {"repo": repo, "branch": str(data.get("branch") or "main")}})
-    return _done(f"Connected {repo}.")
-
-
-# ---------------------------------------------------------------- conversations and prompts
-
-@routes.post("/api/rename")
-async def rename(request):
-    db, data = request.app["core"].DB, await _body(request)
-    title = " ".join(str(data.get("title", "")).split())[:80]
-    if not _chat(db, data.get("id")) or not title:
-        return _fail("Nothing to rename")
-    _set_chat(db, data["id"], title=title)
-    return _done("Renamed.")
-
-
-@routes.post("/api/delete-chat")
-async def delete_chat(request):
-    db, data = request.app["core"].DB, await _body(request)
-    chat = _chat(db, data.get("id"))
-    if not chat:
-        return _fail("No such conversation")
-    if chat["id"] in LIVE:
-        return _fail("Stop the running request first", 409)
-    cid = chat["id"]
-    chats = [c for c in _chats(db) if c["id"] != cid]
-    for other in chats:  # keep the memory chain intact around the removed link
-        if other.get("parent") == cid:
-            other["parent"] = chat.get("parent")
-    db.set_key("RAILWAY_CHATS", chats)
-    db.set_key(f"RAILWAY_LOG_{cid}", [])
-    if db.get_key("RAILWAY_CHAT") == cid:
-        db.set_key("RAILWAY_CHAT", chats[-1]["id"] if chats else None)
-    return _done("Deleted.")
-
-
-@routes.get("/api/search")
-async def search(request):
-    db = request.app["core"].DB
-    query = request.query.get("q", "").strip().casefold()
-    hits = []
-    for chat in reversed(_chats(db)) if query else []:
-        for row in _history(db, chat["id"]):
-            at = row["text"].casefold().find(query)
-            if at >= 0:
-                hits.append({"id": chat["id"], "title": chat["title"],
-                             "snippet": row["text"][max(at - 40, 0):at + 80]})
-                break
-    return web.json_response({"hits": hits})
-
-
-@routes.get("/api/markdown")
-async def markdown(request):
-    db = request.app["core"].DB
-    chat = _chat(db, db.get_key("RAILWAY_CHAT"))
-    if not chat:
-        return web.Response(text="There is no history to export.", status=404)
-    parts = [f"# {chat['title'] or 'Conversation'}"]
-    for row in _history(db, chat["id"]):
-        when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(row["ts"]))
-        parts.append(f"## {row['role']} ({when} UTC)\n\n{row['text']}")
-    return web.Response(text="\n\n".join(parts) + "\n", content_type="text/markdown", headers={
-        "Content-Disposition": f'attachment; filename="chat-{chat["id"]}.md"'})
-
-
-@routes.get("/api/prompts")
-async def prompts(request):
-    return web.json_response({"prompts": request.app["core"].DB.get_key("WEB_PROMPTS") or []})
-
-
-@routes.post("/api/prompts")
-async def change_prompts(request):
-    db, data = request.app["core"].DB, await _body(request)
-    rows = db.get_key("WEB_PROMPTS") or []
-    text = str(data.get("text", "")).strip()[:6000]
-    if not text:
-        return _fail("Write the prompt first")
-    rows = [row for row in rows if row != text]
-    if data.get("delete") is not True:
-        rows.append(text)
-    db.set_key("WEB_PROMPTS", rows)
-    return _done("Saved.")
+        return fail("Repository must be owner/name")
+    await gql(_token(request, data), CONNECT, {"id": data.get("service"), "input": {
+        "repo": repo, "branch": str(data.get("branch") or "main")}})
+    return done(f"Connected {repo}.")
