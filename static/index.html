@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebRailway</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<form id="signin" hidden>
+  <h1>WebRailway</h1>
+  <input id="password" type="password" data-ph="password" autocomplete="current-password" required>
+  <button class="primary" data-t="signin"></button>
+</form>
+<div id="app" hidden>
+  <aside id="side">
+    <button id="closemenu" data-t="close"></button>
+    <h2 data-t="accounts"></h2>
+    <div id="accounts" style="display:contents"></div>
+    <form id="add" style="display:contents">
+      <input id="token" type="password" data-ph="token" autocomplete="off" required>
+      <div class="row"><input id="name" class="grow" data-ph="optname"><button data-t="add"></button></div>
+      <small><a href="https://railway.com/account/tokens" target="_blank" rel="noopener" data-t="maketoken"></a></small>
+    </form>
+    <h2 data-t="project"></h2>
+    <button id="load" data-t="load"></button>
+    <select id="project" hidden></select>
+    <h2 data-t="chats"></h2>
+    <button id="new" data-t="newchat"></button>
+    <button id="clean" data-t="cleanchat"></button>
+    <input id="find" type="search" data-ph="searchall" dir="auto">
+    <div id="hits" style="display:contents"></div>
+    <div id="chats" style="display:contents"></div>
+    <h2 data-t="site"></h2>
+    <button id="lang">فارسی / English</button>
+    <button id="theme" data-t="theme"></button>
+    <button id="notify" data-t="notify"></button>
+    <button id="signout" data-t="signout"></button>
+  </aside>
+  <main>
+    <header>
+      <button id="menu" data-t="menu"></button>
+      <button id="tabchat" class="tab on" data-t="chat"></button>
+      <button id="tabmanage" class="tab" data-t="services"></button>
+      <b id="title" class="grow" dir="auto"></b>
+    </header>
+    <section id="chatview">
+      <div class="row" style="padding:8px 14px 0">
+        <input id="search" class="grow" type="search" data-ph="search" dir="auto">
+        <button id="rename" data-t="rename"></button>
+        <button id="delete" class="danger" data-t="delete"></button>
+        <button id="export">HTML</button>
+        <button id="exportall" data-t="htmlall"></button>
+        <button id="markdown">Markdown</button>
+      </div>
+      <div id="log"></div>
+      <footer>
+        <div id="live" class="who" dir="auto"></div>
+        <div class="row" id="approve" hidden><span data-t="approval"></span><button id="allow" class="primary" data-t="allow"></button><button id="deny" data-t="deny"></button></div>
+        <div class="row" id="quotebar" hidden><small id="quote" class="grow" dir="auto"></small><button id="unquote" data-t="unquote"></button></div>
+        <div class="row"><select id="prompts" class="grow"></select><button id="saveprompt" data-t="saveprompt"></button><button id="dropprompt" data-t="dropprompt"></button></div>
+        <textarea id="text" rows="2" dir="auto" data-ph="ask"></textarea>
+        <div class="row"><span class="grow"></span><button id="last" data-t="check"></button><button id="stop" data-t="stop"></button><button id="send" class="primary" data-t="send"></button></div>
+      </footer>
+    </section>
+    <section id="manageview" hidden>
+      <div id="manage">
+        <div class="card">
+          <div class="row"><button id="reload" class="primary" data-t="refresh"></button><button id="shared" data-t="shared"></button></div>
+          <form id="create" class="row">
+            <input id="repo" class="grow" data-ph="repo" dir="ltr" required>
+            <input id="branch" data-ph="branch" dir="ltr">
+            <input id="sname" data-ph="optname" dir="ltr">
+            <button data-t="create"></button>
+          </form>
+        </div>
+        <div id="panel"></div>
+        <div id="services"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="note" hidden dir="auto"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
