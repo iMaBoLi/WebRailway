@@ -8,6 +8,7 @@ Railway Agent chat and project management in the browser.
 - At a limit the next account continues the unfinished work instead of starting it again.
 - Chats run in parallel, each on its own account; history and progress are handed over when the account changes.
 - Enter sends (on phones it adds a new line), Persian text is shown right to left, English interface, light and dark theme.
+- Attach images (up to 4) and text files to a message.
 - Approvals, stop, check result, reply quoting, rename, delete, search, export.
 - New project wizard: workspace, environment, databases, GitHub app, variables, domain.
 - Services: deployments, logs, redeploy, restart, stop, rollback, variables, domains.

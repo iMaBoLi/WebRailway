@@ -20,6 +20,9 @@ PASSWORD = os.getenv("WEB_PASSWORD", "")
 STATIC = Path(__file__).with_name("static")
 COOKIE = "rw_session"
 NAME_RULE = r"[A-Za-z][A-Za-z0-9_-]{0,31}"
+# Railway takes up to 4 images, and a request to it must stay under 1 MB.
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+MAX_IMAGES, MAX_IMAGE_CHARS, MAX_TEXT_CHARS = 4, 700_000, 60_000
 routes = web.RouteTableDef()
 
 
@@ -156,6 +159,26 @@ async def state(request):
     })
 
 
+def _files(rows):
+    """Split uploaded files into (name, content) texts and image attachments."""
+    texts, images = [], []
+    for row in rows if isinstance(rows, list) else []:
+        name = " ".join(str(row.get("name") or "file").split())[:100]
+        if "text" in row:
+            texts.append((name, str(row["text"])))
+        elif row.get("type") in IMAGE_TYPES and re.fullmatch(r"[A-Za-z0-9+/]+=*", str(row.get("data") or "")):
+            images.append({"filename": name, "mediaType": row["type"], "data": row["data"]})
+        else:
+            raise RailwayError(f"This file cannot be sent: {name}")
+    if len(images) > MAX_IMAGES:
+        raise RailwayError(f"Send at most {MAX_IMAGES} images")
+    if sum(len(i["data"]) for i in images) > MAX_IMAGE_CHARS:
+        raise RailwayError("The images are too large")
+    if sum(len(content) for _, content in texts) > MAX_TEXT_CHARS:
+        raise RailwayError(f"Text files may have {MAX_TEXT_CHARS} characters in total")
+    return texts, images
+
+
 @routes.post("/api/ask")
 async def ask(request):
     db, data = db_of(request), await body(request)
@@ -163,6 +186,9 @@ async def ask(request):
     context = str(data.get("quote") or "")[:6000] or None
     if not prompt and context:
         prompt, context = context, None
+    texts, images = _files(data.get("files"))
+    if not prompt and (texts or images):
+        prompt = "See the attached files."
     if not prompt:
         return fail("Write a message")
     rows = agent.accounts(db)
@@ -173,7 +199,7 @@ async def ask(request):
         return fail("No such account")
     chat = _idle(db, data["chat"]) if data.get("chat") else agent.new_chat(db)
     agent.set_chat(db, chat["id"], pin=pin)
-    agent.ask(db, chat["id"], prompt, context)
+    agent.ask(db, chat["id"], prompt, context, texts, images)
     return done(chat=chat["id"])
 
 
@@ -228,6 +254,7 @@ async def delete_chat(request):
             other["parent"] = chat.get("parent")
     db.set("RAILWAY_CHATS", rows)
     db.set(f"RAILWAY_LOG_{chat['id']}", [])
+    db.set(f"RAILWAY_REQUEST_{chat['id']}", None)
     return done("Deleted.")
 
 

@@ -156,15 +156,80 @@ async function refresh() {
   }
 }
 
+/* Railway takes up to 4 images; other files go as text. A request to it must stay under 1 MB. */
+const MAX_IMAGES = 4, MAX_IMAGE_CHARS = 175000, MAX_TEXT_CHARS = 60000;
+let files = [];
+
+const base64 = blob => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.split(',')[1]);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+async function readImage(file) {
+  if (file.size * 4 / 3 <= MAX_IMAGE_CHARS) return {name: file.name, type: file.type, data: await base64(file)};
+  const bitmap = await createImageBitmap(file); // too large: scale down and save as JPEG
+  const canvas = document.createElement('canvas');
+  for (let side = 2000; side > 300; side *= 0.8) {
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const data = (canvas.toDataURL('image/jpeg', 0.8)).split(',')[1];
+    if (data.length <= MAX_IMAGE_CHARS) return {name: file.name, type: 'image/jpeg', data};
+  }
+  throw new Error('Image is too large');
+}
+
+async function readText(file) {
+  if (file.size > MAX_TEXT_CHARS * 4) throw new Error('too large');
+  const text = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
+  if (text.includes('\0')) throw new Error('binary');
+  return {name: file.name, text};
+}
+
+async function addFiles(list) {
+  for (const file of list) {
+    const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+    try {
+      if (image && files.filter(f => f.data).length >= MAX_IMAGES) { note('At most ' + MAX_IMAGES + ' images.'); continue; }
+      const item = image ? await readImage(file) : await readText(file);
+      if (!image && files.reduce((n, f) => n + (f.text || '').length, item.text.length) > MAX_TEXT_CHARS) {
+        note(file.name + ': text files may have ' + MAX_TEXT_CHARS + ' characters in total.');
+        continue;
+      }
+      files.push(item);
+    } catch (error) {
+      note(file.name + ' cannot be sent. Only images and text files (up to ' + MAX_TEXT_CHARS + ' characters) are accepted.');
+    }
+  }
+  drawFiles();
+}
+
+function drawFiles() {
+  $('files').hidden = !files.length;
+  $('files').replaceChildren(...files.map(f => btn('📎 ' + f.name + ' ✕', () => {
+    files = files.filter(other => other !== f);
+    drawFiles();
+  })));
+}
+
 let sending = false;
 async function send() {
   const text = $('text').value.trim();
-  if ((!text && !quote) || $('send').disabled || sending) return;
+  if ((!text && !quote && !files.length) || $('send').disabled || sending) return;
   sending = true;
-  const data = await call('ask', {chat, text, quote, account: $('account').value});
+  const sent = files;
+  const data = await call('ask', {chat, text, quote, account: $('account').value, files: sent});
   sending = false;
   if (!data) return;
   $('text').value = '';
+  files = files.filter(f => !sent.includes(f));
+  drawFiles();
   openChat(data.chat);
 }
 async function onChat(path, extra) {
@@ -454,6 +519,12 @@ $('menu').onclick = () => $('side').classList.toggle('open');
 let findTimer;
 $('find').oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(drawFind, 300); };
 $('send').onclick = send;
+$('attach').onclick = () => $('fileinput').click();
+$('fileinput').onchange = async e => { await addFiles([...e.target.files]); e.target.value = ''; };
+$('text').onpaste = e => {
+  const pasted = [...e.clipboardData.files];
+  if (pasted.length) { e.preventDefault(); addFiles(pasted); }
+};
 // Phone keyboards have no Shift+Enter, so there Enter adds a new line and the Send button sends.
 const touch = matchMedia('(pointer: coarse)');
 if (touch.matches && $('hint')) $('hint').textContent = 'Use the Send button to send';

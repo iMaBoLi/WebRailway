@@ -53,8 +53,11 @@
         <div id="approve" class="banner" hidden><span class="grow">The agent wants your approval.</span><button id="allow" class="primary">Allow</button><button id="deny">Deny</button></div>
         <div id="quotebar" class="banner" hidden><small id="quote" class="grow" dir="auto"></small><button id="unquote" class="ghost">Remove</button></div>
         <div class="box">
+          <div id="files" class="row" hidden></div>
           <textarea id="text" rows="2" dir="auto" placeholder="Message the Railway Agent"></textarea>
           <div class="row">
+            <input id="fileinput" type="file" multiple hidden>
+            <button id="attach" class="ghost" title="Images and text files">📎 Attach</button>
             <select id="account" title="Account used for this chat"></select>
             <span class="grow"></span>
             <button id="last" class="ghost">Check result</button>

@@ -359,7 +359,7 @@ async def _find_agent(token, env_id):
     return min(found, key=lambda a: a["createdAt"])["id"] if found else None
 
 
-async def _dispatch(token, db, cid, prompt, quoted):
+async def _dispatch(token, db, cid, prompt, quoted, images=()):
     context_rows = _handoff(db, cid)
     for index in range(len(context_rows) - 1, 0, -1):
         if context_rows[index].get("role") == "user":
@@ -371,6 +371,8 @@ async def _dispatch(token, db, cid, prompt, quoted):
             agent_id = chat["agent_id"] or await _find_agent(token, chat["env_id"])
             data = {"projectId": chat["project_id"], "environmentId": chat["env_id"],
                     "prompt": prompt, "interactive": True}
+            if images:
+                data["images"] = list(images)
             if agent_id:
                 data["cloudAgentId"] = agent_id
             else:
@@ -471,7 +473,7 @@ async def follow(db, token, cid, task_id, answered=()):
         raise LimitHit(task["error"], progressed=bool(note))
 
 
-async def _turn(db, cid, name, prompt, quoted, context):
+async def _turn(db, cid, name, prompt, quoted, context, images=()):
     """Send one request with one account and wait for the answer."""
     current = await ensure_project(db, name)
     await _collect(db, cid)
@@ -480,7 +482,7 @@ async def _turn(db, cid, name, prompt, quoted, context):
     LIVE[cid] = {"text": "Thinking...", "tools": []}
     answered = tuple(chat.get("asked") or ())
     try:
-        handle = await _dispatch(current["token"], db, cid, prompt, context)
+        handle = await _dispatch(current["token"], db, cid, prompt, context, images)
     except RailwayError as exc:
         if LIMIT_ERROR.search(str(exc)):
             raise
@@ -488,7 +490,7 @@ async def _turn(db, cid, name, prompt, quoted, context):
         if fresh["env_id"] == chat["env_id"]:
             raise
         _bind(db, cid, name, fresh)
-        handle = await _dispatch(fresh["token"], db, cid, prompt, context)
+        handle = await _dispatch(fresh["token"], db, cid, prompt, context, images)
     update_account(db, name, blocked_until=0, last_error="")
     if handle.get("dashboardRunUrl"):
         add_log(db, cid, "agent", "This needs a code change, so Railway runs it on the agent dashboard:\n"
@@ -511,7 +513,7 @@ def _limit_reached(db, cid, name, exc):
         raise exc
 
 
-async def _send(db, cid, prompt, quoted=None, context=None, tried=(), resume=False):
+async def _send(db, cid, prompt, quoted=None, context=None, tried=(), resume=False, images=()):
     """Send a request, moving to the next account at a limit until one gets through."""
     tried = list(tried)
     while True:
@@ -526,7 +528,7 @@ async def _send(db, cid, prompt, quoted=None, context=None, tried=(), resume=Fal
         tried.append(name)
         try:
             return await _turn(db, cid, name, RESUME + (quoted or "") + prompt if resume else prompt,
-                               quoted, context)
+                               quoted, context, images)
         except (LimitHit, RailwayError) as exc:
             _limit_reached(db, cid, name, exc)
             resume = resume or getattr(exc, "progressed", False)
@@ -539,20 +541,28 @@ async def _resume_on_limit(db, cid, work):
         await work()
     except (LimitHit, RailwayError) as exc:
         _limit_reached(db, cid, name, exc)
-        request = next((r["text"] for r in reversed(history(db, cid)) if r["role"] == "user"), None)
-        if request:
-            await _send(db, cid, request, tried=[name], resume=True)
+        # A request with attachments is kept whole: the history only has the file names.
+        request = db.get(f"RAILWAY_REQUEST_{cid}") or {"prompt": next(
+            (r["text"] for r in reversed(history(db, cid)) if r["role"] == "user"), None)}
+        if request["prompt"]:
+            await _send(db, cid, request["prompt"], tried=[name], resume=True,
+                        images=request.get("images") or ())
 
 
-def ask(db, cid, prompt, context=None):
+def ask(db, cid, prompt, context=None, texts=(), images=()):
+    """texts are (name, content) files sent inside the prompt, images go as attachments."""
     chat = chat_of(db, cid)
     if not chat["title"]:
         set_chat(db, cid, title=" ".join(prompt.split())[:60])
     quoted = "".join(f"> {line}\n" for line in context.split("\n")) + "\n" if context else ""
-    add_log(db, cid, "user", quoted + prompt)
+    names = [name for name, _ in texts] + [image["filename"] for image in images]
+    add_log(db, cid, "user", quoted + prompt + "".join(f"\n📎 {name}" for name in names))
+    for name, content in texts:
+        prompt += f"\n\nAttached file {name}:\n```\n{content}\n```"
+    db.set(f"RAILWAY_REQUEST_{cid}", {"prompt": quoted + prompt, "images": list(images)} if names else None)
 
     async def work():
-        await _send(db, cid, prompt, quoted, context)
+        await _send(db, cid, prompt, quoted, context, images=images)
 
     spawn(db, cid, work)
 
