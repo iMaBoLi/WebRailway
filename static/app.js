@@ -456,7 +456,7 @@ $('find').oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(draw
 $('send').onclick = send;
 // Phone keyboards have no Shift+Enter, so there Enter adds a new line and the Send button sends.
 const touch = matchMedia('(pointer: coarse)');
-if (touch.matches) $('hint').textContent = 'Use the Send button to send';
+if (touch.matches && $('hint')) $('hint').textContent = 'Use the Send button to send';
 $('text').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); send(); }
 };

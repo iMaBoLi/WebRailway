@@ -46,7 +46,11 @@ async def guard(request, handler):
             if not PASSWORD or not hmac.compare_digest(cookie.encode(), _signature().encode()):
                 return fail("Sign in first", 401)
     try:
-        return await handler(request)
+        response = await handler(request)
+        if not request.path.startswith("/api/"):
+            # Without this a browser mixes cached files of an older version with new ones.
+            response.headers["Cache-Control"] = "no-cache"
+        return response
     except web.HTTPException:
         raise
     except RailwayError as exc:
@@ -67,9 +71,18 @@ def db_of(request):
     return request.app["db"]
 
 
+def _page():
+    """index.html with a content hash on each asset, so an update is never read from an old cache."""
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "style.css"):
+        version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:10]
+        page = page.replace(f"/static/{name}", f"/static/{name}?v={version}")
+    return page
+
+
 @routes.get("/")
 async def index(request):
-    return web.FileResponse(STATIC / "index.html")
+    return web.Response(text=_page(), content_type="text/html")
 
 
 @routes.get("/health")
