@@ -1,8 +1,8 @@
 """Conversations with the Railway Agent across several accounts.
 
 Every conversation runs on its own, so several accounts work at the same time. In
-"auto" mode a conversation moves to another account when the current one hits a
-limit, and the saved history is handed to the new agent.
+a conversation moves to another account when the current one hits a limit, and the
+new agent gets the saved history and progress so it continues the unfinished work.
 """
 import asyncio
 import logging
@@ -11,13 +11,13 @@ import time
 
 import aiohttp
 
-from railway import RailwayError, cached_usage, environments, gql, projects, why
+from railway import RailwayError, cached_usage, environments, gql, projects, usage, why
 
 log = logging.getLogger("webrailway")
 
 AGENT_NAME = "railway-agent"  # the agent `railway agent` shares per environment
 POLL_SECONDS = 3
-WAIT_LIMIT = 15 * 60
+WAIT_LIMIT = 2 * 3600  # a limit is only noticed while the task is followed
 FINISHED = ("COMPLETED", "FAILED", "CANCELLED")
 HANDOFF_ENTRIES = 30  # the API takes up to 32 context entries, one is kept for a quoted reply
 HANDOFF_CHARS = 16000
@@ -28,9 +28,16 @@ SHORT_COOLDOWN = 10 * 60
 LIMIT_ERROR = re.compile(
     r"usage limit|hard limit|rate.?limit|limit (has been )?(reached|exceeded)|reached .{0,30}limit"
     r"|credit|quota|insufficient|payment required|billing|trial (has )?(ended|expired)|HTTP 429"
-    r"|too many requests", re.I)
+    r"|too many requests|HTTP 402", re.I)
 AUTH_ERROR = re.compile(r"not authorized|unauthorized|HTTP 401", re.I)
 WHO = {"user": "You", "agent": "Railway Agent", "system": "System"}
+RESUME = ("Continue the unfinished request below. Another agent was stopped by a usage limit partway "
+          "through it; the history and its progress are in the context. Do not start over: check what is "
+          "already done (including pushed branches, pull requests and deployments) and do only what "
+          "remains.\n\nThe request:\n")
+CHECKPOINT = ("The user works across several accounts, and an agent can be stopped by a usage limit at any "
+              "moment. Their standing request: when changing code, commit and push each finished step to a "
+              "work branch (not the default branch unless asked), so another agent can continue from it.")
 
 WORKSPACES = "query { me { workspaces { id name } } }"
 CREATE_PROJECT = """mutation($input: ProjectCreateInput!) {
@@ -46,7 +53,7 @@ TASK = """query($cloudAgentId: String!, $sessionId: String!, $taskId: String) {
   cloudAgentTask(cloudAgentId: $cloudAgentId, sessionId: $sessionId, taskId: $taskId) {
     status text error
     pendingInteractions { requestId tool message actions }
-    progress { steps tools }
+    progress { steps tools todos }
   }
 }"""
 RESPOND = """mutation($input: CloudAgentTaskRespondInput!) {
@@ -62,7 +69,9 @@ _TASKS = {}
 
 
 class LimitHit(Exception):
-    pass
+    def __init__(self, message, progressed=False):
+        super().__init__(message)
+        self.progressed = progressed  # some of the work was done, so it must be continued
 
 
 # ---------------------------------------------------------------- storage
@@ -119,10 +128,20 @@ def add_log(db, cid, role, text):
 # ---------------------------------------------------------------- account choice
 
 def exhausted(account):
-    """True when the saved usage of the account says nothing is left."""
+    """True when the saved usage says no workspace of the account can run the agent."""
+    def spent(row):
+        billing, used = row.get("billing") or {}, row.get("agent") or {}
+        limit = used.get("hardLimitCents")
+        return bool(billing.get("hasExhaustedFreePlan")
+                    or (limit and (used.get("totalUsedCents") or 0) >= limit))
+
     rows = cached_usage(account["token"]) or []
-    billing = [row["billing"] for row in rows if row.get("billing")]
-    return bool(billing) and all(b.get("hasExhaustedFreePlan") for b in billing)
+    return bool(rows) and all(spent(row) for row in rows)
+
+
+async def refresh_usage(db):
+    """Load the usage of every account (cached for a few minutes) before choosing one."""
+    await asyncio.gather(*(usage(a["token"]) for a in accounts(db).values()), return_exceptions=True)
 
 
 def _credit(account):
@@ -131,13 +150,21 @@ def _credit(account):
 
 
 def pick(db, chat, tried=()):
-    """The account for the next turn, or None when no account is available."""
+    """The account for the next turn, or None when no account is available.
+
+    The account chosen for the chat comes first; at its limit the others take over.
+    """
     rows = accounts(db)
-    if chat.get("pin"):
-        return chat["pin"] if chat["pin"] in rows and chat["pin"] not in tried else None
     now = time.time()
-    free = [name for name, a in rows.items() if name not in tried and a.get("auto", True)
-            and a.get("blocked_until", 0) <= now and not exhausted(a)]
+
+    def usable(name):
+        a = rows[name]
+        return name not in tried and a.get("blocked_until", 0) <= now and not exhausted(a)
+
+    pin = chat.get("pin")
+    if pin in rows and usable(pin):
+        return pin
+    free = [name for name, a in rows.items() if a.get("auto", True) and usable(name)]
     if not free:
         return None
     if chat.get("account") in free:  # stay: the agent keeps its session
@@ -218,6 +245,28 @@ def _bind(db, cid, name, account):
              task_id=None, logged_task=None, pending=[], asked=[], stale=False)
 
 
+def _progress_note(account, task, tools=(), todos=None):
+    """What a stopped agent had done, kept in the history for the next one. Empty if nothing."""
+    progress = task.get("progress") or {}
+    tools = list(tools) or progress.get("tools") or []
+    todos = progress.get("todos") or todos
+    parts = []
+    if isinstance(todos, list) and todos:
+        parts.append("Task list:\n" + "\n".join(
+            f"- [{t.get('status', '?')}] {t.get('content') or t.get('title') or t}" if isinstance(t, dict)
+            else f"- {t}" for t in todos))
+    elif todos:
+        parts.append(f"Task list: {todos}")
+    if tools:
+        parts.append("Latest actions: " + ", ".join(str(t) for t in tools[-20:]))
+    if task.get("text"):
+        parts.append("Partial answer:\n" + task["text"])
+    if not parts and not progress.get("steps"):
+        return ""
+    head = f"Progress on account {account} before it stopped ({progress.get('steps') or 0} steps)."
+    return "\n".join([head] + parts)
+
+
 async def _collect(db, cid):
     """Save what happened to a request nobody was following (restart, timeout) before moving on."""
     chat = chat_of(db, cid)
@@ -237,6 +286,9 @@ async def _collect(db, cid):
     if status in FINISHED:
         add_log(db, cid, "agent" if status == "COMPLETED" else "system",
                 task.get("text") or task.get("error") or status)
+        note = _progress_note(chat["account"], task) if status == "FAILED" else ""
+        if note:
+            add_log(db, cid, "system", note)
         set_chat(db, cid, logged_task=task_id)
     else:
         add_log(db, cid, "system", "The result of the last request is unknown; it may still be running.")
@@ -331,6 +383,8 @@ async def _dispatch(token, db, cid, prompt, quoted):
                 context = context_rows if len(context_rows) > 1 else []
             if quoted:
                 context = context + [{"type": "message", "text": quoted}]
+            if not chat["session_id"] and len(accounts(db)) > 1:
+                context = context + [{"type": "message", "text": CHECKPOINT}]
             if context:
                 data["context"] = context
             handle = (await gql(token, DISPATCH, {"input": data}))["cloudAgentTaskDispatch"]
@@ -342,7 +396,7 @@ async def _dispatch(token, db, cid, prompt, quoted):
                 set_chat(db, cid, agent_id=None, session_id=None)
                 continue
             raise
-        if not handle.get("dashboardRunUrl"):
+        if handle.get("taskId") and handle.get("cloudAgentId") and handle.get("sessionId"):
             set_chat(db, cid, agent_id=handle["cloudAgentId"], session_id=handle["sessionId"],
                      task_id=handle["taskId"], pending=[])
         return handle
@@ -353,6 +407,7 @@ async def follow(db, token, cid, task_id, answered=()):
     chat = chat_of(db, cid)
     variables = {"cloudAgentId": chat["agent_id"], "sessionId": chat["session_id"], "taskId": task_id}
     started, failures = time.monotonic(), 0
+    tools_seen, todos = [], None
     while True:
         task, pending = None, []
         try:
@@ -374,7 +429,10 @@ async def follow(db, token, cid, task_id, answered=()):
                                        "Use Check result later to get the answer.")
             return
         if task:
-            tools = (task.get("progress") or {}).get("tools") or []
+            progress = task.get("progress") or {}
+            tools = progress.get("tools") or []
+            todos = progress.get("todos") or todos
+            tools_seen += [tool for tool in tools if tool not in tools_seen]
             LIVE[cid] = {"text": f"Working... {elapsed}s", "tools": tools[-4:]}
         await asyncio.sleep(POLL_SECONDS)
 
@@ -401,11 +459,15 @@ async def follow(db, token, cid, task_id, answered=()):
     else:
         role, answer = "system", "The agent failed: " + (task.get("error") or "no reason given")
     failed = task["status"] == "FAILED"  # the next request starts a new agent with the history
-    if chat_of(db, cid).get("logged_task") != task_id:
+    new = chat_of(db, cid).get("logged_task") != task_id
+    if new:
         add_log(db, cid, role, answer)
     set_chat(db, cid, logged_task=task_id, pending=[], asked=[], stale=failed)
-    if failed and LIMIT_ERROR.search(task.get("error") or ""):
-        raise LimitHit(task["error"])
+    if new and failed and LIMIT_ERROR.search(task.get("error") or ""):
+        note = _progress_note(chat["account"], task, tools_seen, todos)
+        if note:
+            add_log(db, cid, "system", note)
+        raise LimitHit(task["error"], progressed=bool(note))
 
 
 async def _turn(db, cid, name, prompt, quoted, context):
@@ -430,8 +492,54 @@ async def _turn(db, cid, name, prompt, quoted, context):
     if handle.get("dashboardRunUrl"):
         add_log(db, cid, "agent", "This needs a code change, so Railway runs it on the agent dashboard:\n"
                 + handle["dashboardRunUrl"])
-        return
+        if chat_of(db, cid)["task_id"] != handle.get("taskId") or not handle.get("taskId"):
+            return  # nothing to follow
     await follow(db, current["token"], cid, handle["taskId"], answered)
+
+
+def _limit_reached(db, cid, name, exc):
+    """Record a failed attempt. Re-raises errors that another account would not solve."""
+    error = why(exc)
+    if isinstance(exc, LimitHit) or LIMIT_ERROR.search(error):
+        block(db, name, error)
+    elif AUTH_ERROR.search(error):
+        update_account(db, name, last_error=error)
+    else:
+        raise exc
+    add_log(db, cid, "system", f"Account {name}: {error}")
+
+
+async def _send(db, cid, prompt, quoted=None, context=None, tried=(), resume=False):
+    """Send a request, moving to the next account at a limit until one gets through."""
+    tried = list(tried)
+    while True:
+        await refresh_usage(db)
+        name = pick(db, chat_of(db, cid), tried)
+        if not name:
+            add_log(db, cid, "system", "No account is available: all are at their limit or turned off.")
+            return
+        if tried:
+            add_log(db, cid, "system", f"Switching to account {name}"
+                    + (" to continue the work." if resume else "."))
+        tried.append(name)
+        try:
+            return await _turn(db, cid, name, RESUME + (quoted or "") + prompt if resume else prompt,
+                               quoted, context)
+        except (LimitHit, RailwayError) as exc:
+            _limit_reached(db, cid, name, exc)
+            resume = resume or getattr(exc, "progressed", False)
+
+
+async def _resume_on_limit(db, cid, work):
+    """Run work on the account of the chat; at a limit another account continues the request."""
+    name = chat_of(db, cid)["account"]
+    try:
+        await work()
+    except (LimitHit, RailwayError) as exc:
+        _limit_reached(db, cid, name, exc)
+        request = next((r["text"] for r in reversed(history(db, cid)) if r["role"] == "user"), None)
+        if request:
+            await _send(db, cid, request, tried=[name], resume=True)
 
 
 def ask(db, cid, prompt, context=None):
@@ -442,31 +550,7 @@ def ask(db, cid, prompt, context=None):
     add_log(db, cid, "user", quoted + prompt)
 
     async def work():
-        tried = []
-        while True:
-            chat = chat_of(db, cid)
-            name = pick(db, chat, tried)
-            if not name:
-                add_log(db, cid, "system", "The selected account is not available." if chat.get("pin")
-                        else "No account is available: all are at their limit or turned off.")
-                return
-            tried.append(name)
-            try:
-                return await _turn(db, cid, name, prompt, quoted, context)
-            except (LimitHit, RailwayError) as exc:
-                error = why(exc)
-                limit = isinstance(exc, LimitHit) or bool(LIMIT_ERROR.search(error))
-                if limit:
-                    block(db, name, error)
-                elif AUTH_ERROR.search(error):
-                    update_account(db, name, last_error=error)
-                else:
-                    raise
-                add_log(db, cid, "system", f"Account {name}: {error}")
-                if chat.get("pin") or not pick(db, chat_of(db, cid), tried):
-                    add_log(db, cid, "system", "No other account is available for this request.")
-                    return
-                add_log(db, cid, "system", "Switching to another account.")
+        await _send(db, cid, prompt, quoted, context)
 
     spawn(db, cid, work)
 
@@ -492,7 +576,7 @@ def decide(db, cid, allow):
                     + str(item.get("message") or item.get("tool") or item["requestId"]))
         await follow(db, account["token"], cid, task_id, tuple(i["requestId"] for i in pending))
 
-    spawn(db, cid, work)
+    spawn(db, cid, lambda: _resume_on_limit(db, cid, work))
 
 
 async def stop(db, cid):
@@ -512,4 +596,4 @@ def check(db, cid):
     async def work():
         await follow(db, account["token"], cid, chat["task_id"])
 
-    spawn(db, cid, work)
+    spawn(db, cid, lambda: _resume_on_limit(db, cid, work))

@@ -56,16 +56,13 @@
           <textarea id="text" rows="2" dir="auto" placeholder="Message the Railway Agent"></textarea>
           <div class="row">
             <select id="account" title="Account used for this chat"></select>
-            <select id="prompts" title="Saved prompts"></select>
-            <button id="saveprompt" class="ghost">Save prompt</button>
-            <button id="dropprompt" class="ghost" hidden>Remove prompt</button>
             <span class="grow"></span>
             <button id="last" class="ghost">Check result</button>
             <button id="stop">Stop</button>
             <button id="send" class="primary">Send</button>
           </div>
         </div>
-        <small class="muted">Enter to send, Shift+Enter for a new line</small>
+        <small id="hint" class="muted">Enter to send, Shift+Enter for a new line</small>
       </div>
     </div>
   </section>
@@ -97,7 +94,7 @@
         </div>
         <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
       </form>
-      <p class="muted">Chats set to Auto move to another account that has "Auto switch" on when one reaches a limit. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
+      <p class="muted">When an account reaches a limit, the chat continues on another account that has "Auto switch" on. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
       <div id="accounts" class="grid"></div>
     </div>
   </section>

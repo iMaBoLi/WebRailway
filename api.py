@@ -260,24 +260,6 @@ async def export(request):
     return _download(f"railway-chat-{int(time.time())}.html", render.page("WebRailway", pairs), "text/html")
 
 
-@routes.get("/api/prompts")
-async def prompts(request):
-    return web.json_response({"prompts": db_of(request).get("WEB_PROMPTS", [])})
-
-
-@routes.post("/api/prompts")
-async def change_prompts(request):
-    db, data = db_of(request), await body(request)
-    text = str(data.get("text", "")).strip()[:6000]
-    if not text:
-        return fail("Write the prompt first")
-    rows = [row for row in db.get("WEB_PROMPTS", []) if row != text]
-    if data.get("delete") is not True:
-        rows.append(text)
-    db.set("WEB_PROMPTS", rows)
-    return done("Prompt removed." if data.get("delete") else "Prompt saved.")
-
-
 # ---------------------------------------------------------------- accounts dashboard
 
 @routes.get("/api/accounts")

@@ -172,13 +172,6 @@ async function onChat(path, extra) {
   if (data) refresh();
   return data;
 }
-async function loadPrompts() {
-  const data = await call('prompts');
-  if (!data) return;
-  $('prompts').replaceChildren(new Option('Saved prompts', ''), ...data.prompts.map(p => new Option(p.slice(0, 60), p)));
-  $('dropprompt').hidden = true;
-}
-
 /* ---------------- accounts ---------------- */
 
 const money = n => '$' + Number(n).toFixed(2);
@@ -414,7 +407,7 @@ function route() {
 }
 async function start() {
   await refresh();
-  if (!$('app').hidden) { loadPrompts(); route(); }
+  if (!$('app').hidden) route();
 }
 
 $('signin').onsubmit = async e => {
@@ -461,16 +454,13 @@ $('menu').onclick = () => $('side').classList.toggle('open');
 let findTimer;
 $('find').oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(drawFind, 300); };
 $('send').onclick = send;
+// Phone keyboards have no Shift+Enter, so there Enter adds a new line and the Send button sends.
+const touch = matchMedia('(pointer: coarse)');
+if (touch.matches) $('hint').textContent = 'Use the Send button to send';
 $('text').onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); send(); }
 };
 $('account').onchange = () => localStorage.pin = $('account').value;
-$('prompts').onchange = e => {
-  if (e.target.value) $('text').value = e.target.value;
-  $('dropprompt').hidden = !e.target.value;
-};
-$('saveprompt').onclick = async () => { if (await call('prompts', {text: $('text').value})) loadPrompts(); };
-$('dropprompt').onclick = async () => { if (await call('prompts', {text: $('prompts').value, delete: true})) loadPrompts(); };
 $('allow').onclick = () => onChat('decide', {allow: true});
 $('deny').onclick = () => onChat('decide', {allow: false});
 $('stop').onclick = () => onChat('stop');
