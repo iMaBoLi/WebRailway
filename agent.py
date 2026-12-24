@@ -460,10 +460,11 @@ async def follow(db, token, cid, task_id, answered=()):
         role, answer = "system", "The agent failed: " + (task.get("error") or "no reason given")
     failed = task["status"] == "FAILED"  # the next request starts a new agent with the history
     new = chat_of(db, cid).get("logged_task") != task_id
-    if new:
+    limit = failed and bool(LIMIT_ERROR.search(task.get("error") or ""))
+    if new and not limit:  # a limit is reported by the account switch, not as a failure
         add_log(db, cid, role, answer)
     set_chat(db, cid, logged_task=task_id, pending=[], asked=[], stale=failed)
-    if new and failed and LIMIT_ERROR.search(task.get("error") or ""):
+    if new and limit:
         note = _progress_note(chat["account"], task, tools_seen, todos)
         if note:
             add_log(db, cid, "system", note)
@@ -501,12 +502,13 @@ def _limit_reached(db, cid, name, exc):
     """Record a failed attempt. Re-raises errors that another account would not solve."""
     error = why(exc)
     if isinstance(exc, LimitHit) or LIMIT_ERROR.search(error):
-        block(db, name, error)
+        block(db, name, error)  # the full text is kept for the Accounts page
+        add_log(db, cid, "system", f"Account {name} reached its usage limit.")
     elif AUTH_ERROR.search(error):
         update_account(db, name, last_error=error)
+        add_log(db, cid, "system", f"Account {name}: {error}")
     else:
         raise exc
-    add_log(db, cid, "system", f"Account {name}: {error}")
 
 
 async def _send(db, cid, prompt, quoted=None, context=None, tried=(), resume=False):
