@@ -19,7 +19,6 @@
   <input id="username" placeholder="Username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
   <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
   <input id="password2" type="password" placeholder="Repeat the password" autocomplete="new-password" hidden>
-  <label id="oldbox" class="modelline" hidden>Old site password (optional): brings your earlier chats and accounts into this user<input id="oldpassword" type="password" autocomplete="off"></label>
   <small id="autherror" class="bad" role="alert" hidden></small>
   <button id="authgo" class="primary">Sign in</button>
 </form>
@@ -119,27 +118,30 @@
 
   <section id="page-accounts" class="page scroll">
     <div class="wrap">
-      <div class="row"><h1 class="grow">Accounts</h1><button id="refreshusage">🔄 Refresh usage</button></div>
-      <form id="add" class="card">
-        <b>Add a Railway account</b>
-        <button type="button" id="railwaylogin" class="primary">Sign in with Railway (automatic)</button>
-        <small class="muted">Railway opens, you enter your email and the code it sends you, select your workspace and approve. The account is then added here, no token to copy. For a second account, log out of railway.com first.</small>
-        <details>
-          <summary class="muted">Or paste an account token</summary>
-          <div class="row">
-            <input id="token" class="grow" type="password" placeholder="Account token" autocomplete="off" required>
-            <button class="primary">Add account</button>
-          </div>
-          <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
-        </details>
+      <div class="acchead">
+        <div class="grow"><h1>Railway accounts</h1><p>Used in the order you add them. At a limit, the next one takes over.</p></div>
+        <button id="refreshusage" type="button">🔄 Refresh usage</button>
+      </div>
+      <form id="add" class="addbar">
+        <b>➕ Add an account</b>
+        <div class="addrow">
+          <label class="tokenfield"><span aria-hidden="true">🔑</span><input id="token" type="password" placeholder="Paste the account token" aria-label="Account token" autocomplete="off" required></label>
+          <button class="primary">Add account</button>
+        </div>
+        <small class="muted">Create it at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens ↗</a> with no workspace selected.</small>
       </form>
-      <p class="muted">When an account reaches a limit, the chat continues on another account that has "Auto switch" on. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
       <div id="totals" class="summary"></div>
       <div id="accounts" class="grid"></div>
+      <small class="muted">Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</small>
     </div>
   </section>
 <div id="runopts" class="drawer" hidden>
   <div class="drawerhead"><b class="grow">Model and effort</b><button type="button" class="ghost" data-close>❌</button></div>
+  <div class="notebox">
+    <label for="usernote"><b>📌 Always send this to a new account</b></label>
+    <textarea id="usernote" rows="4" maxlength="4000" dir="auto" placeholder="Write a text or prompt. Every new agent receives it, in every mode."></textarea>
+    <div class="row"><small id="notestate" class="muted grow"></small><button id="savenote" type="button" class="primary">Save</button></div>
+  </div>
   <label class="modelline">Model<select id="model"></select></label>
   <label class="modelline">Reasoning effort<select id="effort"></select></label>
   <label class="modelline">Account<select id="account"></select></label>
@@ -150,6 +152,7 @@
       <option value="balanced">Balanced (up to 6,000)</option>
       <option value="minimal">Minimal (up to 2,500)</option>
       <option value="none">Only the first request (plus progress after a limit)</option>
+      <option value="prompt">Only my saved text, nothing else</option>
     </select></label>
     <label class="check"><input id="concise" type="checkbox"> Short, focused answers</label>
     <small id="saverhint" class="muted"></small>
@@ -166,8 +169,6 @@
   <button id="exportall" type="button">📦 Export all chats</button>
   <button id="passwordtoggle" type="button">🔑 Change password</button>
   <form id="passwordform" hidden><input id="oldpass" type="password" placeholder="Current password" autocomplete="current-password" required><input id="newpass" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required><button class="primary">Save</button></form>
-  <button id="claimtoggle" type="button" hidden>📥 Import old site data</button>
-  <form id="claimform" hidden><input id="claimpass" type="password" placeholder="Old site password" autocomplete="off" required><button class="primary">Import</button></form>
   <button id="signout" type="button" class="danger">🚪 Sign out</button>
 </div>
 </div>

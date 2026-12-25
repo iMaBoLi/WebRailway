@@ -361,14 +361,18 @@ async function onChat(path, extra) {
 }
 /* ---------------- model and cost settings ---------------- */
 
-let prefs = null, offer = null, offerKey = null;
+let savedNote = '', prefs = null, offer = null, offerKey = null;
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const rank = e => { const i = EFFORTS.indexOf(e); return i < 0 ? EFFORTS.length : i; };
 const currentModel = () => offer?.models.find(m => m.id === (prefs.model || offer.defaultModel));
 const efforts = () => [...(currentModel()?.reasoningEfforts || [])].sort((a, b) => rank(a) - rank(b));
 
 function syncSettings() {
-  if (!prefs) prefs = {...state.settings};
+  if (!prefs) {
+    const {note, ...rest} = state.settings; // the saved text is only written by its Save button
+    prefs = rest;
+    savedNote = note;
+  }
   const key = $('account').value + '|' + state.accounts.map(a => a.name + a.limited).join();
   if (key !== offerKey) loadModels(key);
   else drawSettings();
@@ -400,6 +404,9 @@ function drawSettings() {
   options($('effort'), [['', '⚡ Default effort'], ...levels.map(e => [e, '⚡ ' + e])], levels.includes(prefs.effort) ? prefs.effort : '');
   $('effort').disabled = !levels.length;
   $('handoff').value = prefs.handoff;
+  const box = $('usernote');
+  if (box.dataset.saved !== savedNote) box.value = box.dataset.saved = savedNote;
+  noteState();
   $('concise').checked = prefs.concise;
   $('saverhint').textContent = offer?.error || 'Changing the model in a running chat starts a new agent session.';
   const preset = prefs.handoff === 'minimal' && prefs.concise ? 'saver'
@@ -407,6 +414,22 @@ function drawSettings() {
     : prefs.handoff === 'full' && !prefs.concise ? 'full' : '';
   document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', b.dataset.preset === preset));
   $('savertoggle').lastElementChild.textContent = {saver: 'Saver', balanced: 'Balanced', full: 'Full'}[preset] || 'Custom';
+}
+/* The text that goes to every new agent. */
+function noteState() {
+  const box = $('usernote'), dirty = box.value.trim() !== (box.dataset.saved || '');
+  $('savenote').disabled = !dirty;
+  $('notestate').textContent = dirty ? 'Not saved yet' : box.dataset.saved ? 'Saved'
+    : prefs?.handoff === 'prompt' ? 'Empty: only your message is sent' : '';
+}
+async function saveNote() {
+  if (!prefs) return;
+  const value = $('usernote').value.trim();
+  const data = await call('settings', {...prefs, note: value});
+  if (!data) return;
+  savedNote = data.settings.note;
+  $('usernote').value = $('usernote').dataset.saved = savedNote;
+  noteState();
 }
 function setPrefs(change) {
   Object.assign(prefs, change);
@@ -450,32 +473,36 @@ async function loadAccounts(fresh) {
   const rows = data.accounts;
   const spaces = rows.flatMap(a => a.workspaces);
   const limitedNow = a => a.blocked_until * 1000 > Date.now();
+  const stats = (icon, label, value) => el('div', 'tile', el('i', '', icon), el('div', '', el('b', '', value), el('span', '', label)));
   $('totals').replaceChildren(...rows.length ? [
-    tile('Accounts', rows.length),
-    tile('At limit', rows.filter(a => limitedNow(a) || a.exhausted).length),
-    tile('Agent usage', money(spaces.reduce((n, w) => n + (w.agent?.totalUsedCents || 0), 0) / 100)),
-    tile('Next for new chats', data.next || 'None')] : []);
+    stats('👥', 'Accounts', rows.length),
+    stats('⛔', 'At limit', rows.filter(a => limitedNow(a) || a.exhausted).length),
+    stats('💳', 'Agent usage', money(spaces.reduce((n, w) => n + (w.agent?.totalUsedCents || 0), 0) / 100)),
+    stats('⏭️', 'Next for new chats', data.next || 'None')] : []);
+  const fact = (value, label) => el('div', '', el('b', '', value), el('small', 'muted', label));
   $('accounts').replaceChildren(...rows.map((a, index) => {
     const limited = limitedNow(a) || a.exhausted;
-    const toggle = el('input');
+    const toggle = el('input', 'switch');
     toggle.type = 'checkbox';
     toggle.checked = a.auto;
     toggle.onchange = () => change(a.name, {auto: toggle.checked});
-    return el('div', 'card account' + (limited ? ' limited' : ''),
-      el('div', 'row', el('span', 'avatar', a.name[0].toUpperCase()),
+    return el('div', 'card account ' + (limited ? 'limited' : a.running ? 'running' : 'ready'),
+      el('div', 'acctop', el('span', 'avatar', a.name[0].toUpperCase()),
         el('div', 'grow', auto('h2', '', a.full_name || a.name), el('div', 'muted ltr', a.email || '')),
-        el('span', 'badge ' + (limited ? 'bad' : a.running ? 'busy' : 'ok'),
-          limited ? 'At limit' : a.running ? a.running + ' running' : 'Ready')),
+        el('span', 'status', limited ? 'At limit' : a.running ? a.running + ' running' : 'Ready')),
       ...a.workspaces.map(usageBlock),
-      el('small', 'muted', '#' + (index + 1) + (data.next === a.name ? ' · next' : '') + ' · ' + a.chats + ' chats · ' + a.requests + ' requests · last used ' + moment(a.last_used)),
-      a.error ? el('div', 'bad', a.error) : null,
-      limitedNow(a) ? el('small', 'muted', 'Paused until ' + moment(a.blocked_until) + ': ' + a.last_error)
-        : a.last_error ? el('small', 'bad', a.last_error) : null,
-      el('div', 'row', el('label', 'check grow', toggle, 'Auto switch'),
-        limitedNow(a) ? btn('Try again now', () => change(a.name, {unblock: true})) : null,
-        btn('Remove', () => sure('Remove account ' + a.name + '?') && change(a.name, {delete: true}), 'danger')));
+      el('div', 'facts', fact('#' + (index + 1), data.next === a.name ? 'next in line' : 'order'),
+        fact(a.chats, 'chats'), fact(a.requests, 'requests')),
+      el('small', 'muted', 'Last used: ' + moment(a.last_used)),
+      a.error ? el('div', 'alert', a.error) : null,
+      limitedNow(a) ? el('div', 'alert', 'Paused until ' + moment(a.blocked_until) + ': ' + a.last_error)
+        : a.last_error ? el('div', 'alert', a.last_error) : null,
+      el('div', 'accfoot', el('label', 'check grow', toggle, 'Auto switch'),
+        limitedNow(a) ? btn('↻ Try again', () => change(a.name, {unblock: true})) : null,
+        btn('🗑️ Remove', () => sure('Remove account ' + a.name + '?') && change(a.name, {delete: true}), 'danger')));
   }));
-  if (!rows.length) $('accounts').replaceChildren(el('p', 'muted', 'No accounts yet.'));
+  if (!rows.length) $('accounts').replaceChildren(el('div', 'noaccounts', el('span', '', '🚉'), el('b', '', 'No accounts yet'),
+    el('p', 'muted', 'Paste an account token above to start.')));
 }
 
 /* ---------------- navigation and events ---------------- */
@@ -523,7 +550,7 @@ function applyPrefs(user) {
   loadLook();
 }
 
-let signingUp = false, hasLegacy = false;
+let signingUp = false;
 function authMode(signup) {
   signingUp = signup;
   document.querySelectorAll('[data-auth]').forEach(b => b.classList.toggle('on', (b.dataset.auth === 'signup') === signup));
@@ -531,7 +558,6 @@ function authMode(signup) {
   $('password2').required = signup;
   $('password').autocomplete = signup ? 'new-password' : 'current-password';
   $('password').minLength = signup ? 8 : 0;
-  $('oldbox').hidden = !(signup && hasLegacy);
   $('authgo').textContent = signup ? 'Create account' : 'Sign in';
   $('autherror').hidden = true;
 }
@@ -539,8 +565,6 @@ async function showSignIn() {
   if (!$('signin').hidden) return;
   clearTimeout(timer);
   show(false);
-  const info = await call('auth-info');
-  hasLegacy = !!info?.legacy;
   authMode(signingUp);
 }
 
@@ -550,11 +574,10 @@ function drawUser() {
   $('username-label').textContent = $('username2').textContent = me.username;
   $('usersince').textContent = 'Member since ' + new Date(me.created * 1000).toLocaleDateString();
   for (const [name, value] of Object.entries(me.counts)) $('count-' + name).textContent = value;
-  $('claimtoggle').hidden = !me.legacy;
 }
 function closeUserMenu() {
   $('usermenu').hidden = true;
-  $('passwordform').hidden = $('claimform').hidden = true;
+  $('passwordform').hidden = true;
   $('userbutton').setAttribute('aria-expanded', 'false');
 }
 $('userbutton').onclick = async () => {
@@ -570,16 +593,10 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeUserMenu(); });
 $('passwordtoggle').onclick = () => $('passwordform').hidden = !$('passwordform').hidden;
-$('claimtoggle').onclick = () => $('claimform').hidden = !$('claimform').hidden;
 $('passwordform').onsubmit = async e => {
   e.preventDefault();
   if (await call('password', {old: $('oldpass').value, new: $('newpass').value})) { e.target.reset(); closeUserMenu(); }
 };
-$('claimform').onsubmit = async e => {
-  e.preventDefault();
-  if (await call('claim', {old: $('claimpass').value})) location.reload();
-};
-
 async function start() {
   try { me = await api('me'); }
   catch (error) {
@@ -600,8 +617,7 @@ $('signin').onsubmit = async e => {
   if (signingUp && $('password').value !== $('password2').value) return fail('The two passwords are different.');
   $('authgo').disabled = true;
   try {
-    await api(signingUp ? 'signup' : 'signin', {username: $('username').value, password: $('password').value,
-      ...(signingUp ? {old: $('oldpassword').value} : {})});
+    await api(signingUp ? 'signup' : 'signin', {username: $('username').value, password: $('password').value});
     location.reload(); // start clean: nothing of an earlier user stays in the page
   } catch (error) { fail(error.message); }
   $('authgo').disabled = false;
@@ -621,21 +637,6 @@ $('add').onsubmit = async e => {
     loadAccounts(true);
   }
 };
-$('railwaylogin').onclick = async () => {
-  const button = $('railwaylogin');
-  button.disabled = true;
-  const data = await call('oauth-start', {});
-  if (data) location.href = data.url;
-  else button.disabled = false;
-};
-/* The result of a sign-in that just came back from Railway. */
-function signInResult() {
-  const params = new URLSearchParams(location.search);
-  const added = params.get('signed_in'), failed = params.get('signin_error');
-  if (!added && !failed) return;
-  note(added ? 'Added ' + added + '.' : failed);
-  history.replaceState(null, '', location.pathname + location.hash);
-}
 $('refreshusage').onclick = () => loadAccounts(true);
 $('new').onclick = () => { openChat(null); $('text').focus(); };
 /* Chat lists open and close: an overlay on phones, a column that can be folded on wide screens. */
@@ -695,6 +696,8 @@ $('account').onchange = () => { localStorage.pin = $('account').value; savePrefs
 $('model').onchange = () => setPrefs({model: $('model').value});
 $('effort').onchange = () => setPrefs({effort: $('effort').value});
 $('handoff').onchange = () => setPrefs({handoff: $('handoff').value});
+$('usernote').oninput = noteState;
+$('savenote').onclick = saveNote;
 $('concise').onchange = () => setPrefs({concise: $('concise').checked});
 document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => usePreset(b.dataset.preset));
 $('savertoggle').onclick = () => $('runopts').hidden = !$('runopts').hidden;

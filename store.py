@@ -31,13 +31,6 @@ class Store:
         value = self.cache.get(key)
         return default if value is None else json.loads(value)
 
-    def keys(self):
-        return list(self.cache)
-
-    def delete(self, key):
-        self._run("DELETE FROM railway_web WHERE key = ?", (key,))
-        self.cache.pop(key, None)
-
     def set(self, key, value):
         text = json.dumps(value)
         self._run("INSERT INTO railway_web (key, value) VALUES (?, ?) "

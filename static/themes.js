@@ -104,4 +104,4 @@ function drawThemes() {
 }
 $('theme').onclick = () => { $('themes').hidden = !$('themes').hidden; drawThemes(); };
 loadLook();
-start().then(signInResult);
+start();

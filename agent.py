@@ -20,14 +20,16 @@ AGENT_NAME = "railway-agent"  # the agent `railway agent` shares per environment
 POLL_SECONDS = 3
 WAIT_LIMIT = 2 * 3600  # a limit is only noticed while the task is followed
 FINISHED = ("COMPLETED", "FAILED", "CANCELLED")
-HANDOFF_ENTRIES = 30  # the API takes up to 32 context entries, one is kept for a quoted reply
+HANDOFF_ENTRIES = 28  # the API takes up to 32 context entries; the rest: quoted reply, checkpoint, saved text
 # How much saved history a new agent session receives, in characters.
-HANDOFF_LEVELS = {"full": 16000, "balanced": 6000, "minimal": 2500, "none": 0}
-DEFAULTS = {"model": "", "effort": "", "handoff": "balanced", "concise": False}
+HANDOFF_LEVELS = {"full": 16000, "balanced": 6000, "minimal": 2500, "none": 0, "prompt": 0}
+DEFAULTS = {"model": "", "effort": "", "handoff": "balanced", "concise": False, "note": ""}
 CONCISE = ("\n\n(Keep the cost low: answer briefly, read only what is needed and do only what this "
            "request asks.)")
 COST_ROWS = 300  # measured requests kept for the Accounts page
 HANDOFF_ENTRY_CHARS = 2000
+NOTE_CHARS = 2 * HANDOFF_ENTRY_CHARS  # the text the user saved for every new agent
+NOTE_INTRO = "The user's standing instruction, to be followed in all of this work:\n"
 PROJECT_NAME = "WebRailway Agent"
 COOLDOWN = 6 * 3600
 SHORT_COOLDOWN = 10 * 60
@@ -206,6 +208,8 @@ def save_settings(db, data):
             found["handoff"] = data["handoff"]
         if isinstance(data.get("concise"), bool):
             found["concise"] = data["concise"]
+        if isinstance(data.get("note"), str):
+            found["note"] = data["note"].strip()[:NOTE_CHARS]
         db.set("RAILWAY_SETTINGS", found)
     return found
 
@@ -519,7 +523,16 @@ async def _find_agent(token, env_id):
 async def _dispatch(account, db, cid, prompt, quoted, images=()):
     token, name = account["token"], chat_of(db, cid)["account"]
     prefs = chat_of(db, cid).get("prefs") or settings(db)
-    context_rows = _handoff(db, cid, resume=prompt.startswith(RESUME))
+    note, resume = settings(db)["note"], prompt.startswith(RESUME)
+    # "Only my saved text": a new agent gets no history, progress or checkpoint.
+    only_note = prefs.get("handoff") == "prompt"
+    if only_note and resume:  # moved at a limit: the saved text replaces the unfinished request
+        if note:
+            prompt, quoted, images = note, None, ()
+            add_log(db, cid, "system", "Sending only your saved text to the new account.")
+        else:
+            prompt = prompt[len(RESUME):]
+    context_rows = [] if only_note else _handoff(db, cid, resume=resume)
     for retry in (True, False):
         choice = await _choose_model(db, cid, account, prefs)
         chat = chat_of(db, cid)
@@ -540,9 +553,12 @@ async def _dispatch(account, db, cid, prompt, quoted, images=()):
             else:
                 data["dashboardHandoff"] = True  # code changes get their own run on the dashboard
                 context = context_rows if len(context_rows) > 1 else []
+                if note and note != prompt:
+                    context = context + [{"type": "message", "text": NOTE_INTRO + note[i:i + HANDOFF_ENTRY_CHARS]}
+                                         for i in range(0, len(note), HANDOFF_ENTRY_CHARS)]
             if quoted:
                 context = context + [{"type": "message", "text": quoted}]
-            if not chat["session_id"] and len(accounts(db)) > 1:
+            if not (chat["session_id"] or only_note) and len(accounts(db)) > 1:
                 context = context + [{"type": "message", "text": CHECKPOINT}]
             if context:
                 data["context"] = context

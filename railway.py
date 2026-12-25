@@ -5,7 +5,6 @@ import time
 
 import aiohttp
 
-import railway_login
 
 API = os.getenv("RAILWAY_API", "https://backboard.railway.com/graphql/v2")
 
@@ -45,11 +44,8 @@ def why(exc):
 
 
 async def gql(token, query, variables=None):
-    if token.startswith(railway_login.PREFIX):
-        try:
-            token = await railway_login.access(token)
-        except railway_login.LoginError as exc:
-            raise RailwayError(str(exc)) from exc
+    if token.startswith("oauth:"):
+        raise RailwayError("Automatic sign-in was removed. Add this account again with its token.")
     headers = {"Authorization": f"Bearer {token}", "User-Agent": "WebRailway"}
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60), headers=headers) as session:
         async with session.post(API, json={"query": query, "variables": variables or {}}) as response:
