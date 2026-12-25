@@ -13,7 +13,7 @@ Railway Agent chat in the browser.
 - Attach images (up to 4) and text files to a message.
 - Live activity while the agent works: steps, running tools, task list, timeline.
 - Model and reasoning effort picker, Saver / Balanced / Full presets, handoff size levels.
-- A saved text that every new agent receives, and a handoff level that sends only that text.
+- Model, effort, history level and a saved text for new agents, kept separately for each chat.
 - Cost of every request, live while it runs and per chat.
 - A separate AIs page for free and key-based providers: own chats per AI, several keys with automatic switching,
   limits and usage in their own panel. Chats keep their history when the model changes. No GitHub access.

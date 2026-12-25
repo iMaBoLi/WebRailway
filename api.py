@@ -217,7 +217,7 @@ async def state(request):
         "accounts": [{"name": name, "limited": a.get("blocked_until", 0) > time.time()}
                      for name, a in agent.accounts(db).items()],
         "current": current,
-        "settings": agent.settings(db),
+        "settings": agent.settings(db, chat and chat["id"]),
     })
 
 
@@ -259,8 +259,17 @@ async def ask(request):
     pin = data.get("account") or None
     if pin and pin not in rows:
         return fail("No such account")
-    chat = _idle(db, data["chat"]) if data.get("chat") else agent.new_chat(db)
-    agent.set_chat(db, chat["id"], pin=pin, prefs=agent.save_settings(db, data.get("settings")))
+    sent = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+    if data.get("chat"):
+        chat = _idle(db, data["chat"])
+        # The saved text is only written by its Save button.
+        agent.save_settings(db, {k: v for k, v in sent.items() if k != "note"}, chat["id"])
+    else:
+        prefs = agent.save_settings(db, sent)
+        chat = agent.new_chat(db)
+        agent.set_chat(db, chat["id"], prefs=prefs)
+        db.set("RAILWAY_DRAFT", None)
+    agent.set_chat(db, chat["id"], pin=pin)
     agent.ask(db, chat["id"], prompt, context, texts, images)
     return done(chat=chat["id"])
 
@@ -388,8 +397,11 @@ async def models(request):
 
 @routes.post("/api/settings")
 async def change_settings(request):
-    db = db_of(request)
-    return done(settings=agent.save_settings(db, await body(request)))
+    db, data = db_of(request), await body(request)
+    cid = _chat_or_404(db, data["chat"])["id"] if data.get("chat") else None
+    if cid and "pin" in data:
+        agent.set_chat(db, cid, pin=data["pin"] if data["pin"] in agent.accounts(db) else None)
+    return done(settings=agent.save_settings(db, data, cid))
 
 
 # ---------------------------------------------------------------- accounts dashboard

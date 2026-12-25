@@ -172,9 +172,10 @@ def set_chat(db, cid, **fields):
 def new_chat(db, parent=None):
     rows = chats(db)
     cid = max([db.get("RAILWAY_LAST_ID", 0)] + [chat["id"] for chat in rows]) + 1
-    chat = {"id": cid, "title": "", "created": int(time.time()), "parent": parent, "pin": None,
+    previous = chat_of(db, parent) or {}  # a continuation keeps the choices of the chat it follows
+    chat = {"id": cid, "title": "", "created": int(time.time()), "parent": parent, "pin": previous.get("pin"),
             "account": None, "project_id": None, "project": "", "env_id": None, "env": "",
-            "agent_id": None, "session_id": None, "task_id": None, "model": "", "prefs": None, "run": None,
+            "agent_id": None, "session_id": None, "task_id": None, "model": "", "prefs": previous.get("prefs"), "run": None,
             "logged_task": None, "pending": [], "asked": [], "stale": False}
     db.set("RAILWAY_LAST_ID", cid)
     db.set("RAILWAY_CHATS", rows + [chat])
@@ -193,13 +194,15 @@ def add_log(db, cid, role, text, meta=None):
 
 # ---------------------------------------------------------------- cost settings
 
-def settings(db):
-    return {**DEFAULTS, **db.get("RAILWAY_SETTINGS", {})}
+def settings(db, cid=None):
+    """The settings of one chat. Without a chat: those chosen for the next new one."""
+    chat = chat_of(db, cid)
+    return {**DEFAULTS, **((chat.get("prefs") if chat else db.get("RAILWAY_DRAFT")) or {})}
 
 
-def save_settings(db, data):
-    """Keep the valid fields of what the browser sent."""
-    found = settings(db)
+def save_settings(db, data, cid=None):
+    """Keep the valid fields of what the browser sent, for that chat only."""
+    found = settings(db, cid)
     if isinstance(data, dict):
         for key in ("model", "effort"):
             if isinstance(data.get(key), str):
@@ -210,7 +213,10 @@ def save_settings(db, data):
             found["concise"] = data["concise"]
         if isinstance(data.get("note"), str):
             found["note"] = data["note"].strip()[:NOTE_CHARS]
-        db.set("RAILWAY_SETTINGS", found)
+        if chat_of(db, cid):
+            set_chat(db, cid, prefs=found)
+        else:
+            db.set("RAILWAY_DRAFT", found)
     return found
 
 
@@ -461,7 +467,7 @@ def _handoff(db, cid, resume=False):
             break
     if not rows:
         return []
-    limit = HANDOFF_LEVELS[((chat_of(db, cid).get("prefs") or settings(db))).get("handoff", "balanced")]
+    limit = HANDOFF_LEVELS[settings(db, cid)["handoff"]]
     if resume:  # the progress of the stopped agent must always get through
         limit = max(limit, HANDOFF_LEVELS["minimal"])
     entry_chars = min(HANDOFF_ENTRY_CHARS, max(limit // 3, 800))
@@ -522,8 +528,8 @@ async def _find_agent(token, env_id):
 
 async def _dispatch(account, db, cid, prompt, quoted, images=()):
     token, name = account["token"], chat_of(db, cid)["account"]
-    prefs = chat_of(db, cid).get("prefs") or settings(db)
-    note, resume = settings(db)["note"], prompt.startswith(RESUME)
+    prefs = settings(db, cid)
+    note, resume = prefs["note"], prompt.startswith(RESUME)
     # "Only my saved text": a new agent gets no history, progress or checkpoint.
     only_note = prefs.get("handoff") == "prompt"
     if only_note and resume:  # moved at a limit: the saved text replaces the unfinished request

@@ -340,7 +340,7 @@ async function send() {
   $('log').scrollTop = $('log').scrollHeight;
   $('text').value = '';
   grow();
-  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent, settings: prefs});
+  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent, settings: prefsChat === chat ? prefs : null});
   sending = false;
   if (!data) { // give the draft back
     early.remove();
@@ -361,17 +361,20 @@ async function onChat(path, extra) {
 }
 /* ---------------- model and cost settings ---------------- */
 
-let savedNote = '', prefs = null, offer = null, offerKey = null;
+let savedNote = '', prefsChat = null, prefs = null, offer = null, offerKey = null;
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const rank = e => { const i = EFFORTS.indexOf(e); return i < 0 ? EFFORTS.length : i; };
 const currentModel = () => offer?.models.find(m => m.id === (prefs.model || offer.defaultModel));
 const efforts = () => [...(currentModel()?.reasoningEfforts || [])].sort((a, b) => rank(a) - rank(b));
 
 function syncSettings() {
-  if (!prefs) {
+  const owner = state.current?.id || null; // each chat has its own settings
+  if (!prefs || owner !== prefsChat) {
     const {note, ...rest} = state.settings; // the saved text is only written by its Save button
     prefs = rest;
-    savedNote = note;
+    prefsChat = owner;
+    $('usernote').value = $('usernote').dataset.saved = savedNote = note;
+    if (offer) drawSettings();
   }
   const key = $('account').value + '|' + state.accounts.map(a => a.name + a.limited).join();
   if (key !== offerKey) loadModels(key);
@@ -405,7 +408,6 @@ function drawSettings() {
   $('effort').disabled = !levels.length;
   $('handoff').value = prefs.handoff;
   const box = $('usernote');
-  if (box.dataset.saved !== savedNote) box.value = box.dataset.saved = savedNote;
   noteState();
   $('concise').checked = prefs.concise;
   $('saverhint').textContent = offer?.error || 'Changing the model in a running chat starts a new agent session.';
@@ -424,9 +426,9 @@ function noteState() {
 }
 async function saveNote() {
   if (!prefs) return;
-  const value = $('usernote').value.trim();
-  const data = await call('settings', {...prefs, note: value});
-  if (!data) return;
+  const owner = prefsChat;
+  const data = await call('settings', {chat: owner, note: $('usernote').value.trim()});
+  if (!data || owner !== prefsChat) return; // another chat is open now
   savedNote = data.settings.note;
   $('usernote').value = $('usernote').dataset.saved = savedNote;
   noteState();
@@ -434,7 +436,7 @@ async function saveNote() {
 function setPrefs(change) {
   Object.assign(prefs, change);
   drawSettings();
-  call('settings', prefs);
+  call('settings', {chat: prefsChat, ...prefs});
 }
 /* Presets leave the model alone: Railway does not say what each one costs. */
 function usePreset(name) {
@@ -692,7 +694,11 @@ $('text').oninput = grow;
 $('text').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); send(); }
 };
-$('account').onchange = () => { localStorage.pin = $('account').value; savePrefs(); if (state) syncSettings(); };
+$('account').onchange = () => {
+  if (chat) call('settings', {chat, pin: $('account').value});
+  else { localStorage.pin = $('account').value; savePrefs(); }
+  if (state) syncSettings();
+};
 $('model').onchange = () => setPrefs({model: $('model').value});
 $('effort').onchange = () => setPrefs({effort: $('effort').value});
 $('handoff').onchange = () => setPrefs({handoff: $('handoff').value});
