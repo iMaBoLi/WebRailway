@@ -465,9 +465,9 @@ async function loadAccounts(fresh) {
 /* ---------------- navigation and events ---------------- */
 
 function route() {
-  const page = ['#accounts', '#ais'].includes(location.hash) ? location.hash.slice(1) : 'chat';
+  const page = ['#accounts', '#ais', '#panel'].includes(location.hash) ? location.hash.slice(1) : 'chat';
   document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== 'page-' + page);
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
+  document.querySelectorAll('nav a, #fab').forEach(a => a.classList.toggle('on', a.dataset.page === page));
   if ($('app').hidden) return;
   if (page === 'accounts') { loadAccounts(); loadCosts(); }
 }
@@ -535,20 +535,6 @@ $('exportmd').onclick = () => location.href = '/api/export?format=md&chat=' + ch
 $('exportall').onclick = () => location.href = '/api/export?all=1';
 $('notify').onclick = () => window.Notification && Notification.requestPermission();
 document.querySelector('.menu div').onclick = () => document.querySelector('.menu').open = false;
-$('theme').onclick = e => { e.stopPropagation(); $('themes').hidden = !$('themes').hidden; };
-$('themes').onclick = e => e.stopPropagation();
-document.addEventListener('click', () => $('themes').hidden = true);
-$('dark').onclick = () => {
-  const root = document.documentElement;
-  root.dataset.theme = localStorage.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-};
-function setAccent(accent) {
-  document.documentElement.dataset.accent = localStorage.accent = accent;
-  document.querySelectorAll('.swatches button').forEach(b => b.classList.toggle('on', b.dataset.accent === accent));
-}
-document.querySelectorAll('.swatches button').forEach(b => b.onclick = () => setAccent(b.dataset.accent));
-setAccent(localStorage.accent || 'emerald');
-document.documentElement.dataset.theme = localStorage.theme || 'dark';
 window.onhashchange = route;
 route();
 start();

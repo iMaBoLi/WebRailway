@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/extra.css">
+<link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
 <form id="signin" class="card" hidden>
@@ -24,15 +25,10 @@
     <div class="side">
       <a href="#chat" data-page="chat" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-8 8H8l-5 2 1.5-4.5A8 8 0 1121 12zM8 11h8M8 14h5"/></svg><span>Chat</span></a>
       <a href="#accounts" data-page="accounts" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M17 4a4 4 0 010 7M19 14a7 7 0 013 6"/></svg><span>Accounts</span></a>
-      <a href="#ais" data-page="ais" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg><span>AIs</span></a>
     </div>
     <div class="brand"><img src="/static/logo.svg" alt="" width="34" height="34"><b>WebRailway</b></div>
     <div class="side end">
       <button id="theme" type="button" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Theme</span></button>
-      <div id="themes" class="themes" hidden>
-        <button type="button" id="dark">🌓 Light / Dark</button>
-        <div class="swatches"><button type="button" data-accent="emerald" title="Emerald" aria-label="Emerald"></button><button type="button" data-accent="ocean" title="Ocean" aria-label="Ocean"></button><button type="button" data-accent="sunset" title="Sunset" aria-label="Sunset"></button><button type="button" data-accent="rose" title="Rose" aria-label="Rose"></button><button type="button" data-accent="gold" title="Gold" aria-label="Gold"></button><button type="button" data-accent="crimson" title="Crimson" aria-label="Crimson"></button><button type="button" data-accent="lime" title="Lime" aria-label="Lime"></button><button type="button" data-accent="mono" title="Mono" aria-label="Mono"></button></div>
-      </div>
       <button id="signout" type="button" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Sign out</span></button>
     </div>
     <div class="rail" aria-hidden="true"><svg class="train" viewBox="0 0 260 46"><defs><linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent2)"/></linearGradient><linearGradient id="boiler" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b747c"/><stop offset=".3" stop-color="#3b4247"/><stop offset="1" stop-color="#15181a"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="1" stop-color="#f0a93a"/></linearGradient><linearGradient id="beam"><stop offset="0" stop-color="#fff6c2" stop-opacity=".7"/><stop offset="1" stop-color="#fff6c2" stop-opacity="0"/></linearGradient></defs><g class="bob"><rect x="2" y="17" width="64" height="21" rx="3" fill="url(#body)"/><rect x="1" y="15" width="66" height="4" rx="2" fill="#3a4248"/><rect x="8" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="19" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="30" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="41" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="52" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="2" y="32" width="64" height="1.6" fill="#f4d58d"/><rect x="66" y="33" width="6" height="2.4" fill="#59636b"/><g class="wheel"><circle cx="11" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M7 41h8M11 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="11" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="21" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M17 41h8M21 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="21" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="47" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M43 41h8M47 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="47" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="57" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M53 41h8M57 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="57" cy="41" r="1.3" fill="#e8edf0"/></g><rect x="72" y="17" width="64" height="21" rx="3" fill="url(#body)"/><rect x="71" y="15" width="66" height="4" rx="2" fill="#3a4248"/><rect x="78" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="89" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="100" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="111" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="122" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="72" y="32" width="64" height="1.6" fill="#f4d58d"/><rect x="136" y="33" width="6" height="2.4" fill="#59636b"/><g class="wheel"><circle cx="81" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M77 41h8M81 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="81" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="91" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M87 41h8M91 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="91" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="117" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M113 41h8M117 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="117" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="127" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M123 41h8M127 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="127" cy="41" r="1.3" fill="#e8edf0"/></g><rect x="140" y="13" width="26" height="25" rx="2" fill="url(#body)"/><rect x="137" y="10" width="32" height="5" rx="2" fill="#2b3136"/><rect x="144" y="18" width="8" height="9" rx="1" fill="url(#glass)"/><rect x="155" y="18" width="8" height="9" rx="1" fill="url(#glass)"/><rect x="166" y="21" width="46" height="15" rx="7" fill="url(#boiler)"/><path d="M178 21v15M192 21v15M204 21v15" stroke="#d9b25f" stroke-width="1.3"/><path d="M196 21v-8h-3v-4h13v4h-3v8z" fill="#1d2226"/><path d="M178 21q6-9 12 0z" fill="#d9b25f"/><rect x="140" y="35" width="76" height="3.5" fill="#22272b"/><path d="M213 34l15 10h-15z" fill="#b3342f"/><circle cx="212" cy="26" r="3.2" fill="#fff6c2"/><path class="beam" d="M215 25l44-9v22l-44-11z" fill="url(#beam)"/><g class="wheel"><circle cx="151" cy="38" r="7" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M144 38h14M151 31v14" stroke="#aab4bc" stroke-width=".9"/><circle cx="151" cy="38" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="172" cy="38" r="7" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M165 38h14M172 31v14" stroke="#aab4bc" stroke-width=".9"/><circle cx="172" cy="38" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="192" cy="40" r="5" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M187 40h10M192 35v10" stroke="#aab4bc" stroke-width=".9"/><circle cx="192" cy="40" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="207" cy="40" r="5" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M202 40h10M207 35v10" stroke="#aab4bc" stroke-width=".9"/><circle cx="207" cy="40" r="1.3" fill="#e8edf0"/></g><g class="rod"><path d="M151 38h21" stroke="#cfd6db" stroke-width="2.2" stroke-linecap="round"/></g></g><circle class="smoke" style="animation-delay:-0.00s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-0.35s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-0.70s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-1.05s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-1.40s" cx="199" cy="8" r="4"/></svg></div>
@@ -89,7 +85,7 @@
             <span class="grow"></span>
             <button id="last" type="button" class="icon" title="Check result" aria-label="Check result"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button>
             <button id="stop" type="button" class="icon" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
-            <button id="send" type="button" class="primary" aria-label="Send"><span class="label">Send</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
+            <button id="send" type="button" class="primary send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
           </div>
         </div>
         <small id="hint" class="muted">Enter to send, Shift+Enter for a new line</small>
@@ -99,54 +95,55 @@
 
   <section id="page-ais" class="page chat" hidden>
     <aside id="aiside">
-      <small class="muted">Choose an AI</small>
-      <div id="ailist" class="list"></div>
       <button id="ainew" class="primary">+ New chat</button>
       <div id="aichats" class="list grow"></div>
+      <a href="#panel" class="panellink">⚙ Manage AIs &amp; usage</a>
     </aside>
     <div class="thread">
       <header>
-        <button id="aimenu" class="ghost">AIs</button>
-        <div class="grow heading"><b id="ainame"></b><small id="aisub" class="muted"></small></div>
-        <button id="aigear" type="button">⚙ Keys</button>
-        <button id="aidelete" type="button" class="danger" hidden>Delete chat</button>
+        <button id="aimenu" class="ghost">Chats</button>
+        <div class="grow heading"><b id="ainame" dir="auto"></b><small id="aisub" class="muted"></small></div>
+        <button id="aidelete" type="button" class="danger" hidden>Delete</button>
+        <button id="aipick" type="button" class="pickbtn"></button>
       </header>
-      <div id="aisettings" class="scroll" hidden>
-        <div class="wrap">
-          <div id="aicard"></div>
-          <form id="github" class="card">
-            <b>GitHub repository (optional, for code changes)</b>
-            <div class="row">
-              <input name="repo" class="grow" placeholder="owner/name" dir="ltr">
-              <input name="branch" placeholder="branch (empty = default)" dir="ltr">
-              <input name="token" type="password" class="grow" placeholder="GitHub token" autocomplete="off" dir="ltr">
-              <button class="primary">Save</button>
-            </div>
-            <small class="muted">Use a fine-grained token limited to this repository with "Contents: read and write". Pushes to the default branch may deploy at once.</small>
-          </form>
-          <form id="custom" class="card">
-            <b>Add another AI (OpenAI-compatible)</b>
-            <div class="row">
-              <input name="name" placeholder="Name" required>
-              <input name="base" class="grow" placeholder="https://…/v1" dir="ltr" required>
-              <input name="key" type="password" class="grow" placeholder="API key" autocomplete="off" required>
-              <button class="primary">Add</button>
-            </div>
-          </form>
-        </div>
-      </div>
       <div id="ailog"></div>
       <div id="aicompose" class="composer">
         <div class="box">
           <textarea id="aitext" rows="1" dir="auto" placeholder="Ask anything"></textarea>
           <div class="tools">
-            <label class="check"><input id="airepo" type="checkbox"> Edit my GitHub repo</label>
+            <button id="aimodelchip" type="button" class="pickbtn"></button>
             <span class="grow"></span>
-            <button id="aistop" type="button" hidden>Stop</button>
-            <button id="aisend" type="button" class="primary">Send</button>
+            <button id="aistop" type="button" class="icon" title="Stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
+            <button id="aisend" type="button" class="primary send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
           </div>
         </div>
       </div>
+    </div>
+    <div id="modeldrawer" class="drawer" hidden>
+      <div class="drawerhead"><b class="grow">Choose AI and model</b><button type="button" class="ghost" data-close>✕</button></div>
+      <input id="aifind" type="search" placeholder="Search AIs">
+      <label class="modelline">Model<input id="aimodel" list="aimodels" dir="ltr" placeholder="automatic"><datalist id="aimodels"></datalist></label>
+      <div id="ailist" class="aigrid"></div>
+      <a href="#panel" class="panellink">⚙ Add keys / manage</a>
+    </div>
+  </section>
+
+  <section id="page-panel" class="page scroll" hidden>
+    <div class="wrap">
+      <div class="row"><h1 class="grow">Free AI panel</h1><a href="#ais" class="tab">← Chats</a></div>
+      <div id="aitotals" class="summary"></div>
+      <div id="aiusage" class="card"></div>
+      <input id="panelfind" type="search" placeholder="Search AIs">
+      <div id="aicards" class="grid"></div>
+      <form id="custom" class="card">
+        <b>Add another AI (OpenAI-compatible)</b>
+        <div class="row">
+          <input name="name" placeholder="Name" required>
+          <input name="base" class="grow" placeholder="https://…/v1" dir="ltr" required>
+          <input name="key" type="password" class="grow" placeholder="API key" autocomplete="off" required>
+          <button class="primary">Add</button>
+        </div>
+      </form>
     </div>
   </section>
 
@@ -167,10 +164,13 @@
       <div id="accounts" class="grid"></div>
     </div>
   </section>
+<a href="#ais" id="fab" data-page="ais"><span class="orb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg></span><span class="fabtext">Free AI</span></a>
+<div id="themes" class="drawer" hidden></div>
 </div>
 
 <div id="note" hidden dir="auto"></div>
 <script src="/static/app.js"></script>
 <script src="/static/ai.js"></script>
+<script src="/static/themes.js"></script>
 </body>
 </html>

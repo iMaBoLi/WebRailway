@@ -1,57 +1,94 @@
 /* The free AIs: their own chats and keys, apart from the Railway pages above (only helpers are shared). */
-let aiPid = localStorage.aiPid || 'auto', aiChat = Number(localStorage.aiChat) || null;
-let aiData = null, aiTimer, aiDrawn = '', aiListed = '', aiSending = false;
+let aiPid = localStorage.aiPid || 'auto', aiModel = localStorage.aiModel || '', aiChat = Number(localStorage.aiChat) || null;
+let aiData = null, aiTimer, aiDrawn = '', aiSending = false;
 
 const aiOpen = () => !$('page-ais').hidden && !$('app').hidden;
-const current = () => aiData?.providers.find(p => p.id === aiPid);
+const panelOpen = () => !$('page-panel').hidden && !$('app').hidden;
+const provider = id => aiData?.providers.find(p => p.id === id);
+const state_of = p => !p.enabled ? 'off' : !p.slots ? 'no key' : p.ready ? 'ready' : 'paused';
 
-function pick(pid, id = null) {
-  aiPid = localStorage.aiPid = pid;
-  aiChat = id;
-  localStorage.aiChat = id || '';
-  if (!id) $('aiside').classList.remove('open');
+function openChatAI(c) {
+  aiChat = c?.id || null;
+  localStorage.aiChat = aiChat || '';
+  if (c) setModel(c.pid, c.model);
+  $('aiside').classList.remove('open');
   aiDrawn = '';
-  drawAIs();
   aiRefresh();
 }
-function showSettings(open) {
-  $('aisettings').hidden = !open;
-  $('ailog').hidden = $('aicompose').hidden = open;
-  $('aigear').textContent = open ? '💬 Chat' : '⚙ Keys';
+function setModel(pid, model = '') {
+  aiPid = localStorage.aiPid = pid;
+  aiModel = localStorage.aiModel = model;
+  drawPicker();
 }
 
-function drawAIs() {
-  const rows = [{id: 'auto', name: '✨ Auto (any AI)'}, ...aiData.providers];
-  if (!rows.some(p => p.id === aiPid)) aiPid = 'auto';
-  const sign = p => p.id === 'auto' ? '' : !p.enabled ? 'off' : !p.slots ? 'no key' : p.ready ? '● ready' : 'paused';
-  const key = aiPid + rows.map(p => p.id + sign(p)).join();
-  if (key !== aiListed) {
-    aiListed = key;
-    $('ailist').replaceChildren(...rows.map(p => btn(p.name, () => { showSettings(p.id !== 'auto' && !p.slots); pick(p.id); }, p.id === aiPid ? 'on' : '')));
-    [...$('ailist').children].forEach((b, i) => b.append(el('small', rows[i].ready ? 'ok' : '', sign(rows[i]))));
-  }
-  const p = current();
-  $('ainame').textContent = p ? p.name : '✨ Auto';
+/* The sliding dashboard: every AI as a tile, the model of the chosen one above. */
+function drawPicker() {
+  if (!aiData) return;
+  if (aiPid !== 'auto' && !provider(aiPid)) aiPid = 'auto';
+  const p = provider(aiPid), name = p ? p.name : '✨ Auto';
+  $('aipick').textContent = $('aimodelchip').textContent = name + (aiModel ? ' · ' + aiModel : '') + ' ▾';
   $('aisub').textContent = p ? p.limit : 'Moves to the next AI when one is blocked';
+  $('aimodel').value = aiModel;
+  $('aimodel').disabled = !p;
+  const find = $('aifind').value.trim().toLowerCase();
+  const rows = [{id: 'auto', name: '✨ Auto'}, ...aiData.providers].filter(r => r.name.toLowerCase().includes(find));
+  $('ailist').replaceChildren(...rows.map(r => {
+    const sign = r.id === 'auto' ? 'any AI' : state_of(r);
+    const b = btn('', () => {
+      setModel(r.id);
+      if (r.id !== 'auto' && !r.slots) { note('Add a key for ' + r.name + ' first.'); location.hash = '#panel'; $('panelfind').value = r.name; drawPanel(); return; }
+      loadModels_ai();
+    }, 'aitile' + (r.id === aiPid ? ' on' : ''));
+    b.append(el('span', 'avatar', r.name[0]), el('b', '', r.name), el('small', sign === 'ready' ? 'ok' : 'muted', sign));
+    return b;
+  }));
+}
+async function loadModels_ai() {
+  const pid = aiPid;
+  $('aimodels').replaceChildren();
+  if (pid === 'auto' || !provider(pid)?.slots) return;
+  const data = await call('ai-models?' + query({id: pid}));
+  if (data && pid === aiPid) $('aimodels').replaceChildren(...data.models.map(m => new Option(m)));
 }
 
-function drawCard() {
-  const p = current();
-  $('aicard').replaceChildren(p ? providerCard(p) : el('p', 'muted', 'Pick an AI in the list to manage its keys.'));
-}
 async function loadAIs() {
   const data = await call('ais');
   if (!data) return;
   aiData = data;
-  drawAIs();
-  drawCard();
-  const f = $('github').elements;
-  f.repo.value = data.github.repo;
-  f.branch.value = data.github.branch;
-  f.token.placeholder = data.github.token ? 'Saved token …' + data.github.token : 'GitHub token';
+  drawPicker();
+  if (panelOpen()) drawPanel();
 }
-
 async function changeAI(id, fields) { if (await call('ai', {id, ...fields})) loadAIs(); }
+
+/* The management panel: usage, accounts (keys) and settings of every AI. */
+function drawPanel() {
+  if (!aiData) return;
+  const all = aiData.providers, sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
+  $('aitotals').replaceChildren(
+    tile('AIs connected', all.filter(p => !p.keyless && p.keys.length).length),
+    tile('Keys', all.reduce((n, p) => n + p.keys.length, 0)),
+    tile('Requests today', sum(all, 'requests')),
+    tile('Tokens today', sum(all, 'tokens').toLocaleString('en')));
+  const days = [...Array(7)].map((_, i) => new Date(Date.parse(aiData.today) - (6 - i) * 864e5).toISOString().slice(0, 10));
+  const counts = days.map(d => sum(Object.values(aiData.usage[d] || {}), 'requests'));
+  const max = Math.max(1, ...counts);
+  const top = {};
+  days.forEach(d => Object.entries(aiData.usage[d] || {}).forEach(([id, u]) => {
+    top[id] ||= {requests: 0, tokens: 0};
+    top[id].requests += u.requests; top[id].tokens += u.tokens;
+  }));
+  $('aiusage').replaceChildren(el('h2', '', 'Usage, last 7 days'),
+    el('div', 'bars', ...days.map((d, i) => {
+      const bar = el('i');
+      bar.style.height = counts[i] / max * 80 + 2 + 'px';
+      return el('div', '', el('small', '', counts[i]), bar, el('small', 'muted', d.slice(5)));
+    })),
+    ...Object.entries(top).sort((a, b) => b[1].requests - a[1].requests).map(([id, u]) =>
+      stat(provider(id)?.name || id, u.requests + ' requests · ' + u.tokens.toLocaleString('en') + ' tokens')));
+  const find = $('panelfind').value.trim().toLowerCase();
+  // Keep what is being typed when the panel is redrawn.
+  $('aicards').replaceChildren(...all.filter(p => p.name.toLowerCase().includes(find)).map(providerCard));
+}
 
 function providerCard(p) {
   const toggle = el('input');
@@ -59,30 +96,27 @@ function providerCard(p) {
   toggle.checked = p.enabled;
   toggle.onchange = () => changeAI(p.id, {enabled: toggle.checked});
   const model = el('input', 'grow');
-  model.value = p.model; model.dir = 'ltr'; model.placeholder = 'model (empty = automatic)';
-  const list = el('datalist');
-  list.id = 'models-' + p.id;
-  model.setAttribute('list', list.id);
-  model.onfocus = async () => {
-    model.onfocus = null;
-    const data = await call('ai-models?' + query({id: p.id}));
-    if (data) list.replaceChildren(...data.models.map(m => new Option(m)));
-  };
+  model.value = p.model; model.dir = 'ltr'; model.placeholder = 'default model (empty = automatic)';
   model.onchange = () => changeAI(p.id, {model: model.value});
-  const add = el('input', 'grow');
-  add.type = 'password'; add.placeholder = 'API key (several: separate with spaces)'; add.autocomplete = 'off';
+  const label = el('input', 'grow'), add = el('input', 'grow');
+  label.placeholder = 'Account name (optional)';
+  add.type = 'password'; add.placeholder = 'API key'; add.autocomplete = 'off';
   const link = el('a', '', p.keyless ? 'Website' : 'Get a key');
   link.href = p.url; link.target = '_blank'; link.rel = 'noopener';
   const paused = (p.keyless ? [p] : p.keys).some(k => k.blocked_until * 1000 > Date.now());
   const left = Object.entries(p.remaining).map(([k, v]) => k + ': ' + v).join(', ');
-  return el('div', 'card', auto('h2', '', p.name), el('small', 'muted', p.limit), link,
-    stat('Used today (from this site)', p.requests + ' requests · ' + p.tokens + ' tokens'),
+  return el('div', 'card', el('div', 'row', el('span', 'avatar', p.name[0]), auto('h2', 'grow', p.name),
+      el('span', 'badge ' + (state_of(p) === 'ready' ? 'ok' : ''), state_of(p))),
+    el('small', 'muted', p.limit), link,
+    stat('Today', p.requests + ' requests · ' + p.tokens + ' tokens'),
     left ? stat('Left (reported by provider)', left) : null,
-    el('div', 'row', model, list),
-    ...p.keys.map(k => el('div', 'row', el('span', 'grow ltr', '…' + k.tail),
-      k.blocked_until * 1000 > Date.now() ? el('small', 'bad', 'paused: ' + k.error.slice(0, 90)) : null,
-      btn('Remove', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger'))),
-    p.keyless ? null : el('div', 'row', add, btn('Add key', () => add.value.trim() && changeAI(p.id, {add: add.value}))),
+    ...p.keys.map(k => el('div', 'row keyrow', el('span', 'grow', (k.label || 'Key') + ' …' + k.tail),
+      el('small', 'muted', k.requests + ' req · ' + k.tokens + ' tok'),
+      btn('Remove', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger'),
+      k.blocked_until * 1000 > Date.now() ? el('small', 'bad', 'paused: ' + k.error.slice(0, 90)) : null)),
+    p.keyless ? null : el('div', 'row', label, add,
+      btn('Add key', () => add.value.trim() && changeAI(p.id, {add: add.value, label: label.value}), 'primary')),
+    el('div', 'row', model),
     p.keyless && paused ? el('small', 'bad', p.error.slice(0, 120)) : null,
     el('div', 'row', el('label', 'check grow', toggle, 'Use it'),
       paused ? btn('Try again now', () => changeAI(p.id, {unblock: true})) : null,
@@ -101,29 +135,30 @@ function aiMessage(m) {
 async function aiRefresh() {
   clearTimeout(aiTimer);
   if (!aiOpen()) return;
-  const pid = aiPid, id = aiChat;
+  const id = aiChat;
   let data;
-  try { data = await api('ai-chat?' + query({pid, id: id || ''})); }
+  try { data = await api('ai-chat?' + query({id: id || ''})); }
   catch (error) { aiTimer = setTimeout(aiRefresh, 4000); return note(error.message); }
-  if (pid !== aiPid || id !== aiChat) return;
+  if (id !== aiChat) return;
   const log = $('ailog'), live = data.live;
   $('aichats').replaceChildren(...[...data.chats].reverse().map(c => {
-    const b = btn((c.busy ? '⏳ ' : '') + c.title, () => { showSettings(false); $('aiside').classList.remove('open'); pick(pid, c.id); }, c.id === id ? 'on' : '');
+    const b = btn((c.busy ? '⏳ ' : '') + c.title, () => openChatAI(c), c.id === id ? 'on' : '');
     b.dir = 'auto';
     return b;
   }));
+  $('ainame').textContent = data.chats.find(c => c.id === data.id)?.title || 'New chat';
   $('aidelete').hidden = !data.id;
   $('aistop').hidden = !live;
   $('aisend').disabled = !!live;
-  const key = JSON.stringify([pid, data.id, data.messages.length]);
+  const key = JSON.stringify([data.id, data.messages.length]);
   if (key !== aiDrawn) {
     // Only new messages are added, so the old ones do not replay their animation.
     const shown = aiDrawn && JSON.parse(aiDrawn);
-    const from = shown && shown[0] === pid && shown[1] === data.id ? shown[2] : 0;
+    const from = shown && shown[0] === data.id ? shown[1] : 0;
     if (!from) log.replaceChildren();
     log.querySelectorAll('.empty, .working').forEach(n => n.remove());
     log.append(...data.messages.slice(from).map(aiMessage));
-    if (!data.messages.length) log.append(el('div', 'empty', 'Ask anything. Each AI keeps its own chats and history.'));
+    if (!data.messages.length) log.append(el('div', 'empty', 'Ask anything. You can switch AI at any time; the chat history goes with you.'));
     log.scrollTop = log.scrollHeight;
     aiDrawn = key;
   }
@@ -140,16 +175,22 @@ async function aiSend() {
   const text = $('aitext').value.trim();
   if (!text || aiSending || $('aisend').disabled) return;
   aiSending = true;
-  const pid = aiPid;
-  const data = await call('ai-ask', {pid, chat: aiChat, text, github: $('airepo').checked});
+  const from = aiChat;
+  const data = await call('ai-ask', {pid: aiPid, model: aiModel, chat: from, text});
   aiSending = false;
   if (!data) return;
   $('aitext').value = '';
-  if (pid === aiPid) pick(pid, data.chat);
+  if (from !== aiChat) return;
+  aiChat = data.chat;
+  localStorage.aiChat = aiChat;
+  aiRefresh();
 }
 
-async function openAIs() {
-  await loadAIs();
+function openPage() {
+  $('modeldrawer').hidden = true;
+  $('fab').hidden = aiOpen() || panelOpen();
+  if (!aiOpen() && !panelOpen()) return;
+  loadAIs().then(loadModels_ai);
   aiDrawn = '';
   aiRefresh();
 }
@@ -158,24 +199,17 @@ $('aitext').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer:coarse)').matches) { e.preventDefault(); aiSend(); }
 };
 $('aistop').onclick = async () => { await call('ai-stop', {chat: aiChat}); aiRefresh(); };
-$('ainew').onclick = () => { showSettings(false); $('aiside').classList.remove('open'); pick(aiPid); $('aitext').focus(); };
-$('aidelete').onclick = async () => { if (sure('Delete this chat?') && await call('ai-delete', {chat: aiChat})) pick(aiPid); };
+$('ainew').onclick = () => { openChatAI(null); $('aitext').focus(); };
+$('aidelete').onclick = async () => { if (sure('Delete this chat?') && await call('ai-delete', {chat: aiChat})) openChatAI(null); };
 $('aimenu').onclick = () => $('aiside').classList.toggle('open');
-$('aigear').onclick = () => { showSettings($('aisettings').hidden); drawCard(); };
-$('ailist').addEventListener('click', drawCard);
-$('airepo').checked = localStorage.aiRepo === '1';
-$('airepo').onchange = () => localStorage.aiRepo = $('airepo').checked ? '1' : '';
-$('github').onsubmit = async e => {
-  e.preventDefault();
-  const f = e.target.elements;
-  if (await call('github', {repo: f.repo.value, branch: f.branch.value, token: f.token.value})) {
-    f.token.value = '';
-    loadAIs();
-  }
-};
+$('aipick').onclick = $('aimodelchip').onclick = () => { $('modeldrawer').hidden = !$('modeldrawer').hidden; drawPicker(); };
+$('modeldrawer').querySelector('[data-close]').onclick = () => $('modeldrawer').hidden = true;
+$('aifind').oninput = drawPicker;
+$('panelfind').oninput = drawPanel;
+$('aimodel').onchange = () => setModel(aiPid, $('aimodel').value.trim());
 $('custom').onsubmit = async e => {
   e.preventDefault();
   if (await call('ai-custom', Object.fromEntries(new FormData(e.target)))) { e.target.reset(); loadAIs(); }
 };
-window.addEventListener('hashchange', () => { if (location.hash === '#ais') openAIs(); });
-new MutationObserver(() => { if (aiOpen() && !aiData) openAIs(); }).observe($('app'), {attributes: true});
+window.addEventListener('hashchange', openPage);
+new MutationObserver(() => openPage()).observe($('app'), {attributes: true});

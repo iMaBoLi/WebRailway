@@ -16,29 +16,70 @@ def _p(pid, name, base, model="", keyless=False, limit="Depends on your plan the
 
 
 PROVIDERS = [
-    _p("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/free",
-       limit="Free models: 20 requests/min, 50/day (1000/day after buying $10 of credit)",
-       url="https://openrouter.ai/keys"),
-    _p("groq", "Groq", "https://api.groq.com/openai/v1", url="https://console.groq.com/keys"),
-    _p("cerebras", "Cerebras", "https://api.cerebras.ai/v1", url="https://cloud.cerebras.ai"),
-    _p("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-       limit="Per project and model; daily quota resets at midnight Pacific time",
+    _p("openai", "OpenAI", "https://api.openai.com/v1", "", limit="Paid",
+       url="https://platform.openai.com/api-keys"),
+    _p("anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "", limit="Paid",
+       url="https://console.anthropic.com/settings/keys"),
+    _p("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "", limit="Free tier; daily quota resets at midnight Pacific time",
        url="https://aistudio.google.com/apikey"),
-    _p("mistral", "Mistral", "https://api.mistral.ai/v1", url="https://console.mistral.ai/api-keys"),
-    _p("github", "GitHub Models", "https://models.github.ai/inference", "openai/gpt-4.1",
-       url="https://github.com/settings/tokens"),
-    _p("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", url="https://build.nvidia.com"),
-    _p("sambanova", "SambaNova", "https://api.sambanova.ai/v1", url="https://cloud.sambanova.ai"),
-    _p("cohere", "Cohere", "https://api.cohere.ai/compatibility/v1", url="https://dashboard.cohere.com/api-keys"),
-    _p("huggingface", "Hugging Face", "https://router.huggingface.co/v1",
-       url="https://huggingface.co/settings/tokens"),
-    _p("together", "Together AI", "https://api.together.xyz/v1", url="https://api.together.ai"),
+    _p("xai", "xAI Grok", "https://api.x.ai/v1", "", limit="Paid",
+       url="https://console.x.ai"),
     _p("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", limit="Paid",
        url="https://platform.deepseek.com/api_keys"),
-    _p("openai", "OpenAI", "https://api.openai.com/v1", limit="Paid", url="https://platform.openai.com/api-keys"),
-    _p("anthropic", "Anthropic", "https://api.anthropic.com/v1", limit="Paid",
-       url="https://console.anthropic.com/settings/keys"),
-    _p("xai", "xAI", "https://api.x.ai/v1", limit="Paid", url="https://console.x.ai"),
+    _p("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/free", limit="Free models: 20 requests/min, 50/day (1000/day after buying $10 of credit)",
+       url="https://openrouter.ai/keys"),
+    _p("groq", "Groq", "https://api.groq.com/openai/v1", "",
+       url="https://console.groq.com/keys"),
+    _p("cerebras", "Cerebras", "https://api.cerebras.ai/v1", "",
+       url="https://cloud.cerebras.ai"),
+    _p("mistral", "Mistral", "https://api.mistral.ai/v1", "",
+       url="https://console.mistral.ai/api-keys"),
+    _p("qwen", "Alibaba Qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "qwen-plus",
+       url="https://bailian.console.alibabacloud.com"),
+    _p("moonshot", "Moonshot Kimi", "https://api.moonshot.ai/v1", "",
+       url="https://platform.moonshot.ai"),
+    _p("zai", "Z.ai GLM", "https://api.z.ai/api/paas/v4", "",
+       url="https://z.ai"),
+    _p("minimax", "MiniMax", "https://api.minimax.io/v1", "",
+       url="https://platform.minimax.io"),
+    _p("perplexity", "Perplexity", "https://api.perplexity.ai", "sonar", limit="Paid",
+       url="https://www.perplexity.ai/settings/api"),
+    _p("cohere", "Cohere", "https://api.cohere.ai/compatibility/v1", "",
+       url="https://dashboard.cohere.com/api-keys"),
+    _p("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "",
+       url="https://build.nvidia.com"),
+    _p("sambanova", "SambaNova", "https://api.sambanova.ai/v1", "",
+       url="https://cloud.sambanova.ai"),
+    _p("together", "Together AI", "https://api.together.xyz/v1", "",
+       url="https://api.together.ai"),
+    _p("fireworks", "Fireworks AI", "https://api.fireworks.ai/inference/v1", "",
+       url="https://fireworks.ai"),
+    _p("deepinfra", "DeepInfra", "https://api.deepinfra.com/v1/openai", "",
+       url="https://deepinfra.com"),
+    _p("huggingface", "Hugging Face", "https://router.huggingface.co/v1", "",
+       url="https://huggingface.co/settings/tokens"),
+    _p("siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", "",
+       url="https://siliconflow.com"),
+    _p("novita", "Novita AI", "https://api.novita.ai/v3/openai", "",
+       url="https://novita.ai"),
+    _p("hyperbolic", "Hyperbolic", "https://api.hyperbolic.xyz/v1", "",
+       url="https://app.hyperbolic.ai"),
+    _p("nebius", "Nebius", "https://api.studio.nebius.com/v1", "",
+       url="https://studio.nebius.com"),
+    _p("chutes", "Chutes", "https://llm.chutes.ai/v1", "",
+       url="https://chutes.ai"),
+    _p("scaleway", "Scaleway", "https://api.scaleway.ai/v1", "",
+       url="https://console.scaleway.com"),
+    _p("ai21", "AI21", "https://api.ai21.com/studio/v1", "jamba-large",
+       url="https://studio.ai21.com"),
+    _p("upstage", "Upstage Solar", "https://api.upstage.ai/v1", "solar-pro2",
+       url="https://console.upstage.ai"),
+    _p("vercel", "Vercel AI Gateway", "https://ai-gateway.vercel.sh/v1", "",
+       url="https://vercel.com/ai-gateway"),
+    _p("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "",
+       url="https://aimlapi.com"),
+    _p("venice", "Venice", "https://api.venice.ai/api/v1", "",
+       url="https://venice.ai"),
     _p("kilo", "Kilo (no key)", "https://api.kilo.ai/api/gateway", "kilo-auto/free", True,
        "Free models without a key; limit per IP not stated here", "https://kilo.ai"),
     _p("llm7", "LLM7 (no key)", "https://api.llm7.io/v1", "gpt-oss:20b", True,
@@ -85,11 +126,15 @@ def set_keys(db, pid, rows):
     db.set("AI_KEYS", found)
 
 
-def add_keys(db, pid, text):
+def today():
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def add_keys(db, pid, text, label=""):
     rows = keys(db, pid)
     known = {row["key"] for row in rows}
     new = [key for key in dict.fromkeys(text.split()) if key not in known]
-    set_keys(db, pid, rows + [{"id": uuid.uuid4().hex[:8], "key": key, "blocked_until": 0, "error": ""}
+    set_keys(db, pid, rows + [{"id": uuid.uuid4().hex[:8], "key": key, "label": label, "blocked_until": 0, "error": ""}
                               for key in new])
     return len(new)
 
@@ -135,17 +180,19 @@ def slots(db, only=None):
             yield provider, key
 
 
-def _session(key, seconds):
+def _session(key, seconds, provider=None):
     headers = {"User-Agent": "WebRailway"}
     if key:
         headers["Authorization"] = f"Bearer {key['key']}"
+    if key and provider and provider["id"] == "anthropic":
+        headers.update({"x-api-key": key["key"], "anthropic-version": "2023-06-01"})
     return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=seconds), headers=headers)
 
 
 async def list_models(db, provider):
     key = next(iter(keys(db, provider["id"])), None)
-    url = provider["base"] + ("/models" if provider["id"] != "github" else "/../catalog/models")
-    async with _session(key, 30) as session:
+    url = provider["base"] + "/models"
+    async with _session(key, 30, provider) as session:
         async with session.get(url) as response:
             data = await response.json(content_type=None)
     rows = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
@@ -177,16 +224,21 @@ def _pause(status, text, retry_after):
     return 60 if status >= 500 or status == 0 else 600
 
 
-def _count(db, provider, usage, headers):
-    day = time.strftime("%Y-%m-%d", time.gmtime())
-    old = _state(db).get(provider["id"], {})
-    if old.get("day") != day:
-        old = {}
+def _count(db, provider, key, usage, headers):
+    day, pid = today(), provider["id"]
+    tokens = int((usage or {}).get("total_tokens") or 0)
+    history = db.get("AI_USAGE", {})
+    row = history.setdefault(day, {}).setdefault(pid, {"requests": 0, "tokens": 0})
+    row["requests"] += 1
+    row["tokens"] += tokens
+    db.set("AI_USAGE", {d: history[d] for d in sorted(history)[-14:]})
+    if key:
+        set_keys(db, pid, [{**k, "requests": k.get("requests", 0) + 1, "tokens": k.get("tokens", 0) + tokens,
+                            "blocked_until": 0, "error": ""} if k["id"] == key["id"] else k
+                           for k in keys(db, pid)])
     left = {name.lower().removeprefix("x-ratelimit-remaining").strip("-") or "requests": value
             for name, value in headers.items() if name.lower().startswith("x-ratelimit-remaining")}
-    _update_state(db, provider["id"], day=day, requests=old.get("requests", 0) + 1,
-                  tokens=old.get("tokens", 0) + int((usage or {}).get("total_tokens") or 0),
-                  remaining=left, blocked_until=0, error="")
+    _update_state(db, pid, day=day, remaining=left, blocked_until=0, error="")
 
 
 async def _ask(db, provider, key, model, messages):
@@ -207,15 +259,16 @@ async def _ask(db, provider, key, model, messages):
         error = AIError(f"HTTP {status}: {body[:300]}")
         error.pause = _pause(status, body, headers.get("Retry-After"))
         raise error
-    _count(db, provider, data.get("usage"), headers)
+    _count(db, provider, key, data.get("usage"), headers)
     return text
 
 
-async def complete(db, messages, only=None, note=lambda text, kind="info": None):
+async def complete(db, messages, only=None, note=lambda text, kind="info": None, model=""):
     """An answer from the first key (of one provider, or of any) that works. Returns (text, provider, model).
 
     A key that fails is paused and the next one takes over with the same messages.
     """
+    chosen = model
     for attempt in range(2):
         soonest = None
         last = ""
@@ -227,7 +280,7 @@ async def complete(db, messages, only=None, note=lambda text, kind="info": None)
                 continue
             label = provider["name"] + (f" (key …{key['key'][-4:]})" if key else "")
             try:
-                model = await model_of(db, provider)
+                model = chosen or await model_of(db, provider)
                 note(f"Asking {label} · {model}")
                 return await _ask(db, provider, key, model, messages), provider, model
             except Exception as exc:
@@ -241,4 +294,4 @@ async def complete(db, messages, only=None, note=lambda text, kind="info": None)
             break
         note(f"Every provider is busy, waiting {int(wait) + 1}s", "warn")
         await asyncio.sleep(wait + 1)
-    raise AIError("No working key right now. Add a key or try again later in ⚙ settings. " + last[:200])
+    raise AIError("No working key right now. Add a key or try again later in the free AI panel. " + last[:200])

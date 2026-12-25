@@ -13,7 +13,7 @@ Railway Agent chat in the browser.
 - Model and reasoning effort picker, Saver / Balanced / Full presets, handoff size levels.
 - Cost of every request, live while it runs, per chat, model and account.
 - A separate AIs page for free and key-based providers: own chats per AI, several keys with automatic switching,
-  limits and usage, and optional GitHub editing. It does not touch the Railway chats.
+  limits and usage in their own panel. Chats keep their history when the model changes. No GitHub access.
 - Color themes.
 - Approvals, stop, check result, reply quoting, rename, delete, search, export.
 
