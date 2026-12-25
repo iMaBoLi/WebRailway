@@ -64,6 +64,7 @@ CANCEL = """mutation($taskId: String!) {
 }"""
 
 LIVE = {}  # conversation id -> progress of the request being followed
+LIVE_EVENTS = 80
 _LOCKS = {}
 _TASKS = {}
 
@@ -72,6 +73,63 @@ class LimitHit(Exception):
     def __init__(self, message, progressed=False):
         super().__init__(message)
         self.progressed = progressed  # some of the work was done, so it must be continued
+
+
+# ---------------------------------------------------------------- live progress
+
+def _new_live():
+    return {"started": int(time.time()), "phase": "Preparing", "account": "", "where": "",
+            "steps": 0, "tools": [], "todos": [], "text": "", "events": []}
+
+
+def _event(cid, text, kind="info"):
+    """One line of the activity timeline shown while a request runs."""
+    live = LIVE.get(cid)
+    if live is not None:
+        live["events"] = (live["events"] + [{"ts": int(time.time()), "kind": kind, "text": text}])[-LIVE_EVENTS:]
+
+
+def _todo_rows(todos):
+    if not isinstance(todos, list):
+        return [{"status": "", "text": str(todos)}] if todos else []
+    return [{"status": str(t.get("status") or ""), "text": str(t.get("content") or t.get("title") or t)}
+            if isinstance(t, dict) else {"status": "", "text": str(t)} for t in todos]
+
+
+def _progress(cid, task):
+    """Update the live view from a polled task and note what changed since the last poll."""
+    live = LIVE.get(cid)
+    if live is None:
+        return
+    progress = task.get("progress") or {}
+    status = task.get("status")
+    phase = {"PENDING": "Waiting to start", "RUNNING": "Working",
+             "AWAITING_INPUT": "Waiting for you"}.get(status, str(status or "Working").title())
+    if phase != live["phase"]:
+        live["phase"] = phase
+        _event(cid, phase)
+    steps = progress.get("steps") or 0
+    if steps > live["steps"]:
+        live["steps"] = steps
+        _event(cid, f"Step {steps}", "step")
+    tools = [str(tool) for tool in progress.get("tools") or []]  # the ones running now
+    before = list(live["tools"])
+    for tool in tools:
+        if tool in before:
+            before.remove(tool)
+        else:
+            _event(cid, f"Running {tool}", "tool")
+    live["tools"] = tools
+    todos = _todo_rows(progress.get("todos"))
+    if todos:
+        old = {t["text"]: t["status"] for t in live["todos"]}
+        for todo in todos:
+            if todo["status"] != old.get(todo["text"]) and todo["status"] in ("in_progress", "completed"):
+                label = "Finished" if todo["status"] == "completed" else "Started"
+                _event(cid, f"{label}: {todo['text']}", "todo")
+        live["todos"] = todos
+    if task.get("text"):
+        live["text"] = str(task["text"])[-4000:]
 
 
 # ---------------------------------------------------------------- storage
@@ -331,7 +389,7 @@ def _handoff(db, cid):
 
 def spawn(db, cid, work):
     """Run a request in the background. The caller checks that the conversation is idle."""
-    LIVE[cid] = {"text": "Thinking...", "tools": []}
+    LIVE[cid] = _new_live()
 
     async def run():
         try:
@@ -404,6 +462,9 @@ async def follow(db, token, cid, task_id, answered=()):
     chat = chat_of(db, cid)
     variables = {"cloudAgentId": chat["agent_id"], "sessionId": chat["session_id"], "taskId": task_id}
     started, failures = time.monotonic(), 0
+    if cid in LIVE:  # also reached from Allow/Deny and Check result, which skip _turn
+        LIVE[cid].update(account=chat["account"], where=f"{chat['project']} / {chat['env']}")
+    _event(cid, "Following the agent")
     tools_seen, todos = [], None
     while True:
         task, pending = None, []
@@ -412,6 +473,7 @@ async def follow(db, token, cid, task_id, answered=()):
             failures = 0
         except (aiohttp.ClientError, asyncio.TimeoutError, RailwayError):
             failures += 1
+            _event(cid, f"Could not read the progress, trying again ({failures}/5)", "warn")
             if failures >= 5:
                 add_log(db, cid, "system", "Lost contact with Railway. Use Check result later.")
                 return
@@ -430,7 +492,7 @@ async def follow(db, token, cid, task_id, answered=()):
             tools = progress.get("tools") or []
             todos = progress.get("todos") or todos
             tools_seen += [tool for tool in tools if tool not in tools_seen]
-            LIVE[cid] = {"text": f"Working... {elapsed}s", "tools": tools[-4:]}
+            _progress(cid, task)
         await asyncio.sleep(POLL_SECONDS)
 
     if task["status"] == "AWAITING_INPUT":
@@ -474,7 +536,10 @@ async def _turn(db, cid, name, prompt, quoted, context, images=()):
     await _collect(db, cid)
     _bind(db, cid, name, current)
     chat = chat_of(db, cid)
-    LIVE[cid] = {"text": "Thinking...", "tools": []}
+    if cid in LIVE:  # keep the timeline across an account switch
+        LIVE[cid].update(phase="Sending the request", account=name,
+                         where=f"{current['project']} / {current['env']}", steps=0, tools=[], todos=[], text="")
+    _event(cid, f"Sending the request with account {name}")
     answered = tuple(chat.get("asked") or ())
     try:
         handle = await _dispatch(current["token"], db, cid, prompt, context, images)
@@ -501,6 +566,7 @@ def _limit_reached(db, cid, name, exc):
     if isinstance(exc, LimitHit) or LIMIT_ERROR.search(error):
         block(db, name, error)  # the full text is kept for the Accounts page
         add_log(db, cid, "system", f"Account {name} reached its usage limit.")
+        _event(cid, f"Account {name} reached its usage limit", "warn")
     elif AUTH_ERROR.search(error):
         update_account(db, name, last_error=error)
         add_log(db, cid, "system", f"Account {name}: {error}")

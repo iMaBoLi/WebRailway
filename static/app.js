@@ -93,6 +93,38 @@ function drawChats() {
     chatButton(c, (c.busy ? 'Working… ' : '') + (c.account || ''))));
 }
 
+const duration = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const TODO_MARK = {completed: '✓', in_progress: '▸'};
+
+/* Everything known about the running request. Rebuilt on each poll, keeping the reader's scroll. */
+function drawLive(live) {
+  const box = $('live');
+  box.hidden = !live;
+  if (!live) return box.replaceChildren();
+  const old = box.querySelector('.timeline');
+  const stick = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 30;
+  const top = old ? old.scrollTop : 0;
+  const clock = el('span', 'clock', duration(Date.now() / 1000 - live.started));
+  clock.dataset.since = live.started;
+  const head = el('summary', '', el('span', 'pulse'), el('b', '', live.phase),
+    el('span', 'muted', [live.account, live.where, live.steps ? live.steps + ' steps' : ''].filter(Boolean).join(' · ')),
+    clock);
+  const timeline = el('ol', 'timeline', ...live.events.map(e => el('li', e.kind,
+    el('time', 'muted', new Date(e.ts * 1000).toLocaleTimeString()), auto('span', '', e.text))));
+  const panel = el('details', 'progress', head,
+    live.tools.length ? el('div', 'chips', ...live.tools.map(t => el('span', 'chip', t))) : null,
+    live.todos.length ? el('ul', 'todos', ...live.todos.map(t =>
+      el('li', t.status, el('span', 'mark', TODO_MARK[t.status] || '○'), auto('span', '', t.text)))) : null,
+    timeline,
+    live.text ? auto('div', 'partial', live.text) : null);
+  panel.open = localStorage.progress !== 'closed';
+  head.onclick = () => localStorage.progress = panel.open ? 'closed' : 'open';
+  box.replaceChildren(panel);
+  timeline.scrollTop = stick ? timeline.scrollHeight : top;
+}
+setInterval(() => document.querySelectorAll('[data-since]').forEach(n =>
+  n.textContent = duration(Date.now() / 1000 - n.dataset.since)), 1000);
+
 function draw() {
   const current = state.current;
   if (!current) chat = null;
@@ -120,7 +152,7 @@ function draw() {
     $('log').scrollTop = $('log').scrollHeight;
   }
   const live = current && current.live;
-  $('live').textContent = live ? [live.text, ...live.tools].join(' · ') : '';
+  drawLive(live);
   $('approve').hidden = !(current && current.pending && !live);
   $('send').disabled = !!live;
   $('stop').hidden = !live && !(current && current.pending);
