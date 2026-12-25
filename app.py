@@ -8,7 +8,6 @@ from aiohttp import web
 import ai
 import ai_api  # noqa: F401  (registers its routes on api.routes)
 import api
-import mail  # noqa: F401  (registers its routes on api.routes)
 import users
 from store import Store
 

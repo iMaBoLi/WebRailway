@@ -29,7 +29,6 @@
       <a href="#chat" data-page="chat" class="tab"><i aria-hidden="true">💬</i><span>Chat</span></a>
       <a href="#accounts" data-page="accounts" class="tab"><i aria-hidden="true">👥</i><span>Accounts</span></a>
       <a href="#ais" data-page="ais" class="tab freetab"><i aria-hidden="true">✨</i><span>Free AI</span></a>
-      <a href="#mail" data-page="mail" class="tab"><i aria-hidden="true">📧</i><span>Temp mail</span></a>
     </div>
     <div class="brand"><img src="/static/logo.svg" alt="" width="34" height="34"><b>WebRailway</b></div>
     <div class="side end">
@@ -136,32 +135,6 @@
       <small class="muted">Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</small>
     </div>
   </section>
-  <section id="page-mail" class="page chat" hidden>
-    <aside id="mailside">
-      <form id="mailnew">
-        <select id="mailprovider" aria-label="Mail service"></select>
-        <select id="maildomain" aria-label="Domain"></select>
-        <input id="mailname" placeholder="Name (empty: random)" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" dir="ltr">
-        <div class="row"><label class="mailcount">How many<input id="mailcount" type="number" min="1" max="20" value="1"></label><button class="primary grow">➕ New address</button></div>
-      </form>
-      <input id="mailfind" type="search" placeholder="Search addresses and labels" dir="auto">
-      <div id="mailboxes" class="list grow"></div>
-      <div class="mailfoot"><small id="mailtotal" class="muted grow"></small><button id="mailcopyall" type="button">Copy all</button><button id="mailclear" type="button" class="danger">Delete all</button></div>
-    </aside>
-    <div class="thread">
-      <header>
-        <button id="mailmenu" class="ghost listbtn" type="button" title="Addresses">☰</button>
-        <div class="grow heading"><b id="mailaddress" dir="ltr"></b><small id="mailinfo" class="muted"></small></div>
-        <button id="mailcopy" type="button" class="pickbtn">📋 Copy</button>
-        <button id="mailrefresh" type="button" class="ghost" title="Refresh inbox">🔄</button>
-      </header>
-      <div id="mailbody">
-        <div id="mailmessages"></div>
-        <article id="mailview" hidden></article>
-      </div>
-      <small class="muted mailwarn">Public temporary inboxes: whoever knows an address can read it, and old mail is deleted by the service. Do not use them for accounts you want to keep.</small>
-    </div>
-  </section>
 <div id="runopts" class="drawer" hidden>
   <div class="drawerhead"><div class="grow"><b>Model and effort</b><small class="muted" style="display:block">Saved for this chat only</small></div><button type="button" class="ghost" data-close>❌</button></div>
   <div class="notebox">
@@ -203,7 +176,6 @@
 <div id="note" hidden dir="auto"></div>
 <script src="/static/app.js"></script>
 <script src="/static/ai.js"></script>
-<script src="/static/mail.js"></script>
 <script src="/static/themes.js"></script>
 </body>
 </html>
