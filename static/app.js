@@ -510,7 +510,7 @@ async function loadAccounts(fresh) {
 /* ---------------- navigation and events ---------------- */
 
 function route() {
-  const page = ['#accounts', '#ais', '#panel'].includes(location.hash) ? location.hash.slice(1) : 'chat';
+  const page = ['#accounts', '#ais', '#panel', '#mail'].includes(location.hash) ? location.hash.slice(1) : 'chat';
   document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== 'page-' + page);
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page || (page === 'panel' && a.dataset.page === 'ais')));
   $('runopts').hidden = true;
@@ -540,7 +540,7 @@ window.addEventListener('pagehide', () => prefsTimer && fetch('/api/prefs', {met
 function applyPrefs(user) {
   const other = localStorage.owner && localStorage.owner !== user.username;
   const saved = Object.keys(user.prefs).length > 0;
-  if (other) { localStorage.removeItem('chat'); localStorage.removeItem('aiChat'); chat = null; aiChat = null; }
+  if (other) { localStorage.removeItem('chat'); localStorage.removeItem('aiChat'); localStorage.removeItem('mailId'); chat = null; aiChat = null; mailId = ''; }
   if (other || saved) {
     PREF_KEYS.forEach(k => localStorage.removeItem(k));
     Object.entries(user.prefs).forEach(([k, v]) => localStorage[k] = v);
@@ -627,7 +627,7 @@ $('signin').onsubmit = async e => {
 $('signout').onclick = async () => {
   if (prefsTimer) await flushPrefs();
   if (!await call('signout', {})) return;
-  [...PREF_KEYS, 'chat', 'aiChat', 'owner'].forEach(k => localStorage.removeItem(k));
+  [...PREF_KEYS, 'chat', 'aiChat', 'mailId', 'owner'].forEach(k => localStorage.removeItem(k));
   location.reload();
 };
 $('add').onsubmit = async e => {

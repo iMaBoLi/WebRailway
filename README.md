@@ -17,6 +17,7 @@ Railway Agent chat in the browser.
 - Cost of every request, live while it runs and per chat.
 - A separate AIs page for free and key-based providers: own chats per AI, several keys with automatic switching,
   limits and usage in their own panel. Chats keep their history when the model changes. No GitHub access.
+- Temp mail page: unlimited disposable addresses (Guerrilla Mail, Maildrop, HarakiriMail, InboxKitten) with inboxes, labels, search and delete.
 - Color themes.
 - Approvals, stop, check result, reply quoting, rename, delete, search, export.
 
