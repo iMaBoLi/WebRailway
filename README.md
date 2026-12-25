@@ -4,6 +4,7 @@ Railway Agent chat in the browser.
 
 ## Features
 
+- Add an account with "Sign in with Railway" (email and code on Railway's own page, no token to copy), or paste a token.
 - Accounts dashboard: several accounts, remaining credits and agent usage, used in the order they were added, auto switch on limits.
 - At a limit the next account continues the unfinished work instead of starting it again.
 - Chats run in parallel, each on its own account; history and progress are handed over when the account changes.

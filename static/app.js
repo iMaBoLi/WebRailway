@@ -489,6 +489,21 @@ $('add').onsubmit = async e => {
     loadAccounts(true);
   }
 };
+$('railwaylogin').onclick = async () => {
+  const button = $('railwaylogin');
+  button.disabled = true;
+  const data = await call('oauth-start', {});
+  if (data) location.href = data.url;
+  else button.disabled = false;
+};
+/* The result of a sign-in that just came back from Railway. */
+function signInResult() {
+  const params = new URLSearchParams(location.search);
+  const added = params.get('signed_in'), failed = params.get('signin_error');
+  if (!added && !failed) return;
+  note(added ? 'Added ' + added + '.' : failed);
+  history.replaceState(null, '', location.pathname + location.hash);
+}
 $('refreshusage').onclick = () => { loadAccounts(true); loadCosts(); };
 $('new').onclick = () => { openChat(null); $('text').focus(); };
 /* Chat lists open and close: an overlay on phones, a column that can be folded on wide screens. */
@@ -570,4 +585,4 @@ $('notify').onclick = () => window.Notification && Notification.requestPermissio
 document.querySelector('.menu div').onclick = () => document.querySelector('.menu').open = false;
 window.onhashchange = route;
 route();
-start();
+start().then(signInResult);

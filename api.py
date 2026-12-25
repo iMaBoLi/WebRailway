@@ -7,11 +7,13 @@ import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 from aiohttp import web
 
 import agent
 import railway
+import railway_login
 import render
 from railway import RailwayError, gql, why
 
@@ -377,17 +379,8 @@ async def accounts_list(request):
     return web.json_response({"accounts": found, "next": agent.pick(db, {})})
 
 
-@routes.post("/api/accounts")
-async def add_account(request):
-    db, data = db_of(request), await body(request)
-    token = str(data.get("token", "")).strip()
-    if not token:
-        return fail("Enter a token")
-    try:
-        me = (await gql(token, railway.ME))["me"]
-    except Exception as exc:
-        return fail(f"Login failed: {why(exc)}. Use an account token (no workspace selected) "
-                    "from railway.com/account/tokens")
+def _save_account(db, token, me):
+    """Add or update the account of this email. Returns its name."""
     rows = agent.accounts(db)
     name = next((n for n, a in rows.items() if a.get("email") == me["email"]), None)
     if not name:  # named after the email
@@ -396,10 +389,81 @@ async def add_account(request):
         name, number = base, 2
         while name in rows:
             name, number = f"{base}{number}", number + 1
+    old = rows.get(name, {}).get("token", "")
+    if old != token and old.startswith(railway_login.PREFIX):
+        railway_login.forget(old)
     rows[name] = {**rows.get(name, {}), "token": token, "email": me["email"],
-                  "full_name": me.get("name"), "added": rows.get(name, {}).get("added") or int(time.time()), "blocked_until": 0, "last_error": ""}
+                  "full_name": me.get("name"), "added": rows.get(name, {}).get("added") or int(time.time()),
+                  "blocked_until": 0, "last_error": ""}
     db.set("RAILWAY_ACCOUNTS", rows)
+    return name
+
+
+@routes.post("/api/accounts")
+async def add_account(request):
+    db, data = db_of(request), await body(request)
+    token = str(data.get("token", "")).strip()
+    if not token or token.startswith(railway_login.PREFIX):
+        return fail("Enter a token")
+    try:
+        me = (await gql(token, railway.ME))["me"]
+    except Exception as exc:
+        return fail(f"Login failed: {why(exc)}. Use an account token (no workspace selected) "
+                    "from railway.com/account/tokens")
+    name = _save_account(db, token, me)
     return done(f"Added {name} ({me['email']}).")
+
+
+# ---------------------------------------------------------------- sign in with Railway
+
+OAUTH_COOKIE = "rw_oauth"
+
+
+def _origin(request):
+    scheme = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
+    return f"{scheme}://{request.host}"
+
+
+@routes.post("/api/oauth-start")
+async def oauth_start(request):
+    try:
+        url, state = await railway_login.start(_origin(request) + "/oauth/callback")
+    except Exception as exc:
+        return fail(f"Could not start the Railway sign-in: {why(exc)}")
+    response = done(url=url)
+    # Lax: it has to come back on the redirect from railway.com.
+    response.set_cookie(OAUTH_COOKIE, state, max_age=railway_login.PENDING_SECONDS, httponly=True,
+                        samesite="Lax", secure=_origin(request).startswith("https:"))
+    return response
+
+
+@routes.get("/oauth/callback")
+async def oauth_callback(request):
+    def back(**result):
+        response = web.HTTPSeeOther("/?" + urlencode(result) + "#accounts")
+        response.del_cookie(OAUTH_COOKIE)
+        return response
+
+    state = request.query.get("state", "")
+    # Only the browser that started the sign-in (with the site password) may finish it.
+    if not state or not hmac.compare_digest(state.encode(), request.cookies.get(OAUTH_COOKIE, "").encode()):
+        return back(signin_error="This sign-in expired. Start it again.")
+    if request.query.get("error"):
+        return back(signin_error="Sign-in was cancelled on Railway.")
+    db = db_of(request)
+    try:
+        tokens, client = await railway_login.finish(state, request.query.get("code", ""))
+        access = tokens["access_token"]
+        me = (await gql(access, railway.ME))["me"]
+        if not (await gql(access, railway.WORKSPACES))["me"]["workspaces"]:
+            return back(signin_error="No workspace was shared. Sign in again and select your workspace.")
+        handle = railway_login.PREFIX + me["id"]
+        railway_login.save(handle, tokens, client)
+        name = _save_account(db, handle, me)
+    except Exception as exc:
+        log.warning("Railway sign-in failed: %s", why(exc))
+        return back(signin_error=why(exc))
+    return back(signed_in=f"{name} ({me['email']})")
 
 
 @routes.post("/api/account")
@@ -410,6 +474,8 @@ async def change_account(request):
     if name not in rows:
         return fail("No such account")
     if data.get("delete") is True:
+        if rows[name]["token"].startswith(railway_login.PREFIX):
+            railway_login.forget(rows[name]["token"])
         del rows[name]
         db.set("RAILWAY_ACCOUNTS", rows)
         return done(f"Removed {name}. Its chat history is kept.")

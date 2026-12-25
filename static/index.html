@@ -130,11 +130,16 @@
       <div class="row"><h1 class="grow">Accounts</h1><button id="refreshusage">Refresh usage</button></div>
       <form id="add" class="card">
         <b>Add a Railway account</b>
-        <div class="row">
-          <input id="token" class="grow" type="password" placeholder="Account token" autocomplete="off" required>
-          <button class="primary">Add account</button>
-        </div>
-        <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
+        <button type="button" id="railwaylogin" class="primary">Sign in with Railway (automatic)</button>
+        <small class="muted">Railway opens, you enter your email and the code it sends you, select your workspace and approve. The account is then added here, no token to copy. For a second account, log out of railway.com first.</small>
+        <details>
+          <summary class="muted">Or paste an account token</summary>
+          <div class="row">
+            <input id="token" class="grow" type="password" placeholder="Account token" autocomplete="off" required>
+            <button class="primary">Add account</button>
+          </div>
+          <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
+        </details>
       </form>
       <p class="muted">When an account reaches a limit, the chat continues on another account that has "Auto switch" on. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
       <div id="costs"></div>
