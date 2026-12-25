@@ -70,7 +70,7 @@ CANCEL = """mutation($taskId: String!) {
 }"""
 
 LIVE = {}  # conversation id -> progress of the request being followed
-LIVE_EVENTS = 80
+LIVE_EVENTS = 500
 _LOCKS = {}
 _TASKS = {}
 
@@ -135,7 +135,7 @@ def _progress(cid, task):
                 _event(cid, f"{label}: {todo['text']}", "todo")
         live["todos"] = todos
     if task.get("text"):
-        live["text"] = str(task["text"])[-4000:]
+        live["text"] = str(task["text"])
 
 
 # ---------------------------------------------------------------- storage
@@ -640,6 +640,14 @@ async def follow(db, token, cid, task_id, answered=()):
     new = chat_of(db, cid).get("logged_task") != task_id
     limit = failed and bool(LIMIT_ERROR.search(task.get("error") or ""))
     meta = await _close_run(db, cid, task)
+    _progress(cid, task)  # the last poll may carry new steps
+    live = LIVE.get(cid)
+    if live:
+        meta = {**(meta or {"account": chat["account"], "model": chat.get("model") or "default model",
+                            "effort": "", "seconds": int(time.time()) - live["started"],
+                            "steps": live["steps"], "cents": None, "shared": False}),
+                "activity": {"steps": live["steps"], "events": live["events"], "todos": live["todos"],
+                             "tools": tools_seen}}
     if new and not limit:  # a limit is reported by the account switch, not as a failure
         add_log(db, cid, role, answer, meta)
     set_chat(db, cid, logged_task=task_id, pending=[], asked=[], stale=failed)

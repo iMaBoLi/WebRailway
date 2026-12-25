@@ -161,7 +161,7 @@ svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:
 @media(max-width:760px){
 .chat{grid-template-columns:1fr}#menu{display:block}
 aside{display:none;position:fixed;inset:0 15% 0 0;z-index:5;box-shadow:0 0 40px #0006}aside.open{display:flex}
-nav{grid-template-columns:1fr 1fr;gap:8px;padding:8px 8px 13px}.brand{grid-column:1/-1;grid-row:1;font-size:18px}.brand img{width:28px;height:28px}
+nav{grid-template-columns:auto auto;justify-content:space-between;gap:8px;padding:8px 8px 13px}.brand{grid-column:1/-1;grid-row:1;font-size:18px}.brand img{width:28px;height:28px}
 .tab{padding:6px 9px;gap:5px;font-size:12.5px}.side{gap:5px}
 .box .models select{flex:1 1 0;min-width:0;max-width:none}.models button span{display:none}
 header{padding:8px 10px}#log{padding:14px 10px}

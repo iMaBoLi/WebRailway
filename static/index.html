@@ -25,6 +25,7 @@
     <div class="side">
       <a href="#chat" data-page="chat" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-8 8H8l-5 2 1.5-4.5A8 8 0 1121 12zM8 11h8M8 14h5"/></svg><span>Chat</span></a>
       <a href="#accounts" data-page="accounts" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M17 4a4 4 0 010 7M19 14a7 7 0 013 6"/></svg><span>Accounts</span></a>
+      <a href="#ais" data-page="ais" class="tab freetab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg><span>Free AI</span></a>
     </div>
     <div class="brand"><img src="/static/logo.svg" alt="" width="34" height="34"><b>WebRailway</b></div>
     <div class="side end">
@@ -42,9 +43,12 @@
     </aside>
     <div class="thread">
       <header>
-        <button id="menu" class="ghost">Chats</button>
+        <button id="menu" class="ghost listbtn" type="button" title="Chats">☰</button>
         <div class="grow heading"><b id="title" dir="auto"></b><small id="where" class="muted"></small></div>
+        <button type="button" class="ghost findbtn" data-find="log" title="Search in this chat">🔍</button>
+        <button id="savertoggle" type="button" class="pickbtn" title="Model and effort">🧠 <span></span></button>
         <details class="menu"><summary>More</summary><div>
+          <button id="last" type="button">Check result</button>
           <button id="continue">Continue in a new chat</button>
           <button id="rename">Rename</button>
           <button id="exporthtml">Export HTML</button>
@@ -54,6 +58,7 @@
           <button id="delete" class="danger">Delete chat</button>
         </div></details>
       </header>
+      <div class="findbar" data-log="log" hidden><input type="search" placeholder="Search in this chat" dir="auto"><small></small><button type="button" data-step="-1">↑</button><button type="button" data-step="1">↓</button><button type="button" data-step="0">✕</button></div>
       <div id="log"></div>
       <div class="composer">
         <div id="live" hidden></div>
@@ -61,31 +66,12 @@
         <div id="quotebar" class="banner" hidden><small id="quote" class="grow" dir="auto"></small><button id="unquote" class="ghost">Remove</button></div>
         <div class="box">
           <div id="files" class="row" hidden></div>
-          <textarea id="text" rows="1" dir="auto" placeholder="Message the Railway Agent"></textarea>
-          <div id="saver" class="saver" hidden>
-            <div class="presets"><button type="button" data-preset="saver">🌿 Saver</button><button type="button" data-preset="balanced">⚖️ Balanced</button><button type="button" data-preset="full">🚀 Full power</button></div>
-            <label>History sent to a new agent session<select id="handoff">
-              <option value="full">Full (up to 16,000 characters)</option>
-              <option value="balanced">Balanced (up to 6,000)</option>
-              <option value="minimal">Minimal (up to 2,500)</option>
-              <option value="none">Only the first request (plus progress after a limit)</option>
-            </select></label>
-            <label class="check"><input id="concise" type="checkbox"> Short, focused answers</label>
-            <small id="saverhint" class="muted"></small>
-          </div>
-          <div class="models">
-            <select id="model" title="Model"></select>
-            <select id="effort" title="Reasoning effort"></select>
-            <button id="savertoggle" type="button" title="Cost settings" aria-label="Cost settings" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M14 4v4M4 12h4M12 12h8M8 10v4M4 18h12M20 18h0M16 16v4"/></svg><span></span></button>
-          </div>
-          <div class="tools">
+          <div class="promptrow">
             <input id="fileinput" type="file" multiple hidden>
-            <button id="attach" type="button" class="icon" title="Attach images and text files" aria-label="Attach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-9 9a5 5 0 01-7-7l9-9a3.5 3.5 0 015 5l-9 9a2 2 0 01-3-3l8-8"/></svg></button>
-            <select id="account" title="Account used for this chat"></select>
-            <span class="grow"></span>
-            <button id="last" type="button" class="icon" title="Check result" aria-label="Check result"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button>
-            <button id="stop" type="button" class="icon" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
-            <button id="send" type="button" class="primary send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+            <button id="attach" type="button" class="round" title="Attach images and text files" aria-label="Attach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <textarea id="text" rows="1" dir="auto" placeholder="Message the Railway Agent"></textarea>
+            <button id="stop" type="button" class="round stop" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
+            <button id="send" type="button" class="round send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l-2-8 19 8-19 8 2-8zm0 0h8"/></svg></button>
           </div>
         </div>
         <small id="hint" class="muted">Enter to send, Shift+Enter for a new line</small>
@@ -101,20 +87,21 @@
     </aside>
     <div class="thread">
       <header>
-        <button id="aimenu" class="ghost">Chats</button>
+        <button id="aimenu" class="ghost listbtn" type="button" title="Chats">☰</button>
         <div class="grow heading"><b id="ainame" dir="auto"></b><small id="aisub" class="muted"></small></div>
-        <button id="aidelete" type="button" class="danger" hidden>Delete</button>
+        <button type="button" class="ghost findbtn" data-find="ailog" title="Search in this chat">🔍</button>
+        <button id="aidelete" type="button" class="danger" hidden>🗑</button>
         <button id="aipick" type="button" class="pickbtn"></button>
       </header>
+      <div class="findbar" data-log="ailog" hidden><input type="search" placeholder="Search in this chat" dir="auto"><small></small><button type="button" data-step="-1">↑</button><button type="button" data-step="1">↓</button><button type="button" data-step="0">✕</button></div>
       <div id="ailog"></div>
       <div id="aicompose" class="composer">
         <div class="box">
-          <textarea id="aitext" rows="1" dir="auto" placeholder="Ask anything"></textarea>
-          <div class="tools">
-            <button id="aimodelchip" type="button" class="pickbtn"></button>
-            <span class="grow"></span>
-            <button id="aistop" type="button" class="icon" title="Stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
-            <button id="aisend" type="button" class="primary send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+          <div class="promptrow">
+            <button id="aimodelchip" type="button" class="round" title="Choose AI and model" aria-label="Choose AI"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg></button>
+            <textarea id="aitext" rows="1" dir="auto" placeholder="Ask anything"></textarea>
+            <button id="aistop" type="button" class="round stop" title="Stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
+            <button id="aisend" type="button" class="round send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l-2-8 19 8-19 8 2-8zm0 0h8"/></svg></button>
           </div>
         </div>
       </div>
@@ -133,17 +120,8 @@
       <div class="row"><h1 class="grow">Free AI panel</h1><a href="#ais" class="tab">← Chats</a></div>
       <div id="aitotals" class="summary"></div>
       <div id="aiusage" class="card"></div>
-      <input id="panelfind" type="search" placeholder="Search AIs">
-      <div id="aicards" class="grid"></div>
-      <form id="custom" class="card">
-        <b>Add another AI (OpenAI-compatible)</b>
-        <div class="row">
-          <input name="name" placeholder="Name" required>
-          <input name="base" class="grow" placeholder="https://…/v1" dir="ltr" required>
-          <input name="key" type="password" class="grow" placeholder="API key" autocomplete="off" required>
-          <button class="primary">Add</button>
-        </div>
-      </form>
+      <div class="panelbar"><input id="panelfind" type="search" placeholder="Search AIs"><div id="panelfilter" class="filters"></div></div>
+      <div id="aicards" class="provlist"></div>
     </div>
   </section>
 
@@ -164,7 +142,23 @@
       <div id="accounts" class="grid"></div>
     </div>
   </section>
-<a href="#ais" id="fab" data-page="ais"><span class="orb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></svg></span><span class="fabtext">Free AI</span></a>
+<div id="runopts" class="drawer" hidden>
+  <div class="drawerhead"><b class="grow">Model and effort</b><button type="button" class="ghost" data-close>✕</button></div>
+  <label class="modelline">Model<select id="model"></select></label>
+  <label class="modelline">Reasoning effort<select id="effort"></select></label>
+  <label class="modelline">Account<select id="account"></select></label>
+  <div id="saver" class="saver">
+    <div class="presets"><button type="button" data-preset="saver">🌿 Saver</button><button type="button" data-preset="balanced">⚖️ Balanced</button><button type="button" data-preset="full">🚀 Full power</button></div>
+    <label>History sent to a new agent session<select id="handoff">
+      <option value="full">Full (up to 16,000 characters)</option>
+      <option value="balanced">Balanced (up to 6,000)</option>
+      <option value="minimal">Minimal (up to 2,500)</option>
+      <option value="none">Only the first request (plus progress after a limit)</option>
+    </select></label>
+    <label class="check"><input id="concise" type="checkbox"> Short, focused answers</label>
+    <small id="saverhint" class="muted"></small>
+  </div>
+</div>
 <div id="themes" class="drawer" hidden></div>
 </div>
 

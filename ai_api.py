@@ -1,5 +1,4 @@
 """Routes for the free AIs: chats, providers, keys and usage."""
-import re
 import time
 
 from aiohttp import web
@@ -62,19 +61,6 @@ async def change_ai(request):
     if data.get("unblock") is True:
         ai.unblock(db, pid)
     return done("Saved.")
-
-
-@routes.post("/api/ai-custom")
-async def add_custom(request):
-    db, data = db_of(request), await body(request)
-    name = " ".join(str(data.get("name", "")).split())[:40]
-    base = str(data.get("base", "")).strip().rstrip("/").removesuffix("/chat/completions")
-    if not name or not re.match(r"https://\S+$", base) or not str(data.get("key", "")).strip():
-        return fail("Enter a name, an https base URL and a key")
-    pid = f"custom-{int(time.time() * 1000)}"
-    db.set("AI_CUSTOM", db.get("AI_CUSTOM", []) + [{"id": pid, "name": name, "base": base}])
-    ai.add_keys(db, pid, str(data["key"]))
-    return done(f"Added {name}.")
 
 
 @routes.get("/api/ai-models")

@@ -89,7 +89,22 @@ function message(m) {
     pre.append(btn('Copy', () => navigator.clipboard.writeText(pre.querySelector('code').textContent)
       .then(() => note('Copied.')), 'copy'));
   });
-  return el('div', 'msg ' + role, ...(role === 'agent' ? [el('div', 'agentbox', head, bubble, meta)] : [head, bubble, meta].filter(Boolean)));
+  const work = m.meta?.activity && activity(m.meta.activity);
+  return el('div', 'msg ' + role, ...(role === 'agent' ? [el('div', 'agentbox', ...[head, bubble, work, meta].filter(Boolean))] : [head, bubble, work, meta].filter(Boolean)));
+}
+
+const todoList = todos => el('ul', 'todos', ...todos.map(t =>
+  el('li', t.status, el('span', 'mark', TODO_MARK[t.status] || '○'), auto('span', '', t.text))));
+const timelineOf = events => el('ol', 'timeline', ...events.map(e => el('li', e.kind,
+  el('time', 'muted', new Date(e.ts * 1000).toLocaleTimeString()), auto('span', '', e.text))));
+
+/* Everything the agent reported while working, kept with its answer. */
+function activity(a) {
+  const panel = el('details', 'activity', el('summary', '', 'Agent activity · ' + a.steps + ' steps · ' + a.events.length + ' events'),
+    a.tools.length ? el('div', 'chips', ...a.tools.map(t => el('span', 'chip', t))) : null,
+    a.todos.length ? todoList(a.todos) : null, timelineOf(a.events));
+  panel.open = true;
+  return panel;
 }
 
 async function drawFind() {
@@ -120,12 +135,10 @@ function drawLive(live) {
   const head = el('summary', '', el('span', 'pulse'), el('b', '', live.phase),
     el('span', 'muted', [live.cents ? '💰 ' + cost(live.cents) : '', live.account, live.where, live.steps ? live.steps + ' steps' : ''].filter(Boolean).join(' · ')),
     clock);
-  const timeline = el('ol', 'timeline', ...live.events.map(e => el('li', e.kind,
-    el('time', 'muted', new Date(e.ts * 1000).toLocaleTimeString()), auto('span', '', e.text))));
+  const timeline = timelineOf(live.events);
   const panel = el('details', 'progress', head,
     live.tools.length ? el('div', 'chips', ...live.tools.map(t => el('span', 'chip', t))) : null,
-    live.todos.length ? el('ul', 'todos', ...live.todos.map(t =>
-      el('li', t.status, el('span', 'mark', TODO_MARK[t.status] || '○'), auto('span', '', t.text)))) : null,
+    live.todos.length ? todoList(live.todos) : null,
     timeline,
     live.text ? auto('div', 'partial', live.text) : null);
   panel.open = localStorage.progress !== 'closed';
@@ -399,25 +412,16 @@ const day = value => value ? new Date(value).toLocaleDateString() : '—';
 const moment = seconds => seconds ? new Date(seconds * 1000).toLocaleString() : '—';
 
 function usageBlock(w) {
-  const block = el('div', 'space', el('div', 'row', auto('b', 'grow', w.name), w.plan ? el('span', 'badge', w.plan) : null));
-  const b = w.billing, a = w.agent;
-  if (a) {
-    const used = a.totalUsedCents / 100, limit = a.hardLimitCents != null ? a.hardLimitCents / 100 : null;
-    const percent = limit ? Math.min(100, Math.round(used / limit * 100)) : 0;
-    const ring = el('div', 'ring', limit ? percent + '%' : '∞');
-    ring.style.setProperty('--p', percent);
-    block.append(el('div', 'gauge', ring, el('div', 'grow',
-      stat('Agent usage', money(used) + (limit != null ? ' of ' + money(limit) : '')),
-      limit != null ? stat('Agent limit left', money(Math.max(0, limit - used))) : null,
-      stat('Resets', day(a.billingPeriodEnd)))));
-  }
-  if (b) {
-    block.append(stat('Credits left', money(b.remainingUsageCreditBalance)), stat('Used this period', money(b.currentUsage)));
-    if (b.billingPeriod) block.append(stat('Billing period ends', day(b.billingPeriod.end)));
-    if (b.isTrialing) block.append(stat('Trial days left', b.trialDaysRemaining));
-    if (b.hasExhaustedFreePlan) block.append(el('div', 'bad', 'Free plan used up'));
-  } else block.append(el('div', 'muted', 'Credits are not readable with this token.'));
-  return block;
+  const a = w.agent;
+  if (!a) return null;
+  const used = a.totalUsedCents / 100, limit = a.hardLimitCents != null ? a.hardLimitCents / 100 : null;
+  const percent = limit ? Math.min(100, Math.round(used / limit * 100)) : 0;
+  const fill = el('i');
+  fill.style.width = percent + '%';
+  return el('div', 'agentuse', el('div', 'row', auto('small', 'grow muted', w.name),
+      el('b', '', money(used) + (limit != null ? ' / ' + money(limit) : ''))),
+    el('div', 'meter', fill),
+    el('small', 'muted', (limit != null ? money(Math.max(0, limit - used)) + ' left · ' : '') + 'resets ' + day(a.billingPeriodEnd)));
 }
 
 async function loadAccounts(fresh) {
@@ -431,7 +435,6 @@ async function loadAccounts(fresh) {
   $('totals').replaceChildren(...rows.length ? [
     tile('Accounts', rows.length),
     tile('At limit', rows.filter(a => limitedNow(a) || a.exhausted).length),
-    tile('Credits left', money(spaces.reduce((n, w) => n + (w.billing?.remainingUsageCreditBalance || 0), 0))),
     tile('Agent usage', money(spaces.reduce((n, w) => n + (w.agent?.totalUsedCents || 0), 0) / 100)),
     tile('Next for new chats', data.next || 'None')] : []);
   $('accounts').replaceChildren(...rows.map((a, index) => {
@@ -445,13 +448,8 @@ async function loadAccounts(fresh) {
         el('div', 'grow', auto('h2', '', a.full_name || a.name), el('div', 'muted ltr', a.email || '')),
         el('span', 'badge ' + (limited ? 'bad' : a.running ? 'busy' : 'ok'),
           limited ? 'At limit' : a.running ? a.running + ' running' : 'Ready')),
-      el('div', 'tiles', tile('Order', '#' + (index + 1) + (data.next === a.name ? ' · next' : '')),
-        tile('Chats', a.chats), tile('Requests sent', a.requests), tile('Workspaces', a.workspaces.length)),
-      stat('Name in chats', a.name),
-      stat('Added', moment(a.added)),
-      stat('Last used', moment(a.last_used)),
-      a.project ? stat('Agent project', a.project + ' / ' + a.env) : null,
       ...a.workspaces.map(usageBlock),
+      el('small', 'muted', '#' + (index + 1) + (data.next === a.name ? ' · next' : '') + ' · ' + a.chats + ' chats · ' + a.requests + ' requests · last used ' + moment(a.last_used)),
       a.error ? el('div', 'bad', a.error) : null,
       limitedNow(a) ? el('small', 'muted', 'Paused until ' + moment(a.blocked_until) + ': ' + a.last_error)
         : a.last_error ? el('small', 'bad', a.last_error) : null,
@@ -467,7 +465,8 @@ async function loadAccounts(fresh) {
 function route() {
   const page = ['#accounts', '#ais', '#panel'].includes(location.hash) ? location.hash.slice(1) : 'chat';
   document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== 'page-' + page);
-  document.querySelectorAll('nav a, #fab').forEach(a => a.classList.toggle('on', a.dataset.page === page));
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page || (page === 'panel' && a.dataset.page === 'ais')));
+  $('runopts').hidden = true;
   if ($('app').hidden) return;
   if (page === 'accounts') { loadAccounts(); loadCosts(); }
 }
@@ -492,7 +491,43 @@ $('add').onsubmit = async e => {
 };
 $('refreshusage').onclick = () => { loadAccounts(true); loadCosts(); };
 $('new').onclick = () => { openChat(null); $('text').focus(); };
-$('menu').onclick = () => $('side').classList.toggle('open');
+/* Chat lists open and close: an overlay on phones, a column that can be folded on wide screens. */
+const phone = matchMedia('(max-width:760px)');
+function toggleList(aside) {
+  if (phone.matches) return aside.classList.toggle('open');
+  const closed = aside.closest('.page').classList.toggle('folded');
+  localStorage.folded = closed ? '1' : '';
+}
+if (localStorage.folded) document.querySelectorAll('.page.chat').forEach(p => p.classList.add('folded'));
+$('menu').onclick = () => toggleList($('side'));
+document.addEventListener('click', e => {
+  if (!e.target.closest('aside, .listbtn')) document.querySelectorAll('aside.open').forEach(a => a.classList.remove('open'));
+}, true);
+
+/* Search inside the open chat. */
+document.querySelectorAll('.findbar').forEach(bar => {
+  const log = $(bar.dataset.log), input = bar.querySelector('input'), count = bar.querySelector('small');
+  let at = 0;
+  const run = step => {
+    const q = input.value.trim().toLowerCase();
+    log.querySelectorAll('.hit, .current').forEach(n => n.classList.remove('hit', 'current'));
+    const hits = q ? [...log.querySelectorAll('.msg')].filter(m => m.textContent.toLowerCase().includes(q)) : [];
+    hits.forEach(m => m.classList.add('hit'));
+    at = hits.length ? (step === null ? hits.length - 1 : (at + step + hits.length) % hits.length) : 0;
+    count.textContent = q ? (hits.length ? at + 1 + '/' + hits.length : '0') : '';
+    hits[at]?.classList.add('current');
+    hits[at]?.scrollIntoView({block: 'center'});
+  };
+  const close = () => { input.value = ''; run(null); bar.hidden = true; };
+  input.oninput = () => run(null);
+  input.onkeydown = e => { if (e.key === 'Enter') run(-1); if (e.key === 'Escape') close(); };
+  bar.querySelectorAll('button').forEach(b => b.onclick = () => +b.dataset.step ? run(+b.dataset.step) : close());
+  document.querySelector(`[data-find="${bar.dataset.log}"]`).onclick = () => {
+    if (!bar.hidden) return close();
+    bar.hidden = false;
+    input.focus();
+  };
+});
 let findTimer;
 $('find').oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(drawFind, 300); };
 $('send').onclick = send;
@@ -515,10 +550,8 @@ $('effort').onchange = () => setPrefs({effort: $('effort').value});
 $('handoff').onchange = () => setPrefs({handoff: $('handoff').value});
 $('concise').onchange = () => setPrefs({concise: $('concise').checked});
 document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => usePreset(b.dataset.preset));
-$('savertoggle').onclick = () => {
-  $('saver').hidden = !$('saver').hidden;
-  $('savertoggle').setAttribute('aria-expanded', !$('saver').hidden);
-};
+$('savertoggle').onclick = () => $('runopts').hidden = !$('runopts').hidden;
+$('runopts').querySelector('[data-close]').onclick = () => $('runopts').hidden = true;
 $('allow').onclick = () => onChat('decide', {allow: true});
 $('deny').onclick = () => onChat('decide', {allow: false});
 $('stop').onclick = () => onChat('stop');

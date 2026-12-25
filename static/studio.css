@@ -1,10 +1,4 @@
 body{font-size:var(--fsize,14px)}
-/* free AI launcher */
-#fab{position:fixed;right:0;top:50%;z-index:7;display:flex;flex-direction:column;align-items:center;gap:6px;padding:9px 6px 11px;border-radius:22px 0 0 22px;text-decoration:none;color:var(--on);font-weight:700;font-size:11px;background:linear-gradient(160deg,var(--accent),var(--accent2));box-shadow:0 8px 30px color-mix(in srgb,var(--accent) 45%,transparent);transform:translateY(-50%);transition:padding .2s}
-#fab:hover{padding-right:12px}
-#fab .orb{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:var(--accent);animation:pulse 2.2s infinite}
-#fab .orb svg{animation:spin 8s linear infinite}
-#fab .fabtext{writing-mode:vertical-rl}
 /* drawers */
 .drawer{position:fixed;top:0;bottom:0;right:0;width:min(380px,92vw);z-index:12;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--panel);border-left:1px solid var(--line);box-shadow:-20px 0 60px #0008;animation:drawer .3s cubic-bezier(.2,.9,.3,1)}
 .drawer>*{flex:none}
@@ -24,26 +18,67 @@ input[type=color]{width:44px;height:34px;padding:2px}input[type=range]{padding:0
 .keyrow{border-top:1px solid var(--line);padding-top:8px}
 .card .row>input{flex:1 1 140px;min-width:0}
 
-/* composer dock: the box glows, chips on one side, a round send button on the other */
-.composer .box{border-radius:28px;padding:10px;border:1.5px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(120deg,var(--accent),var(--line) 35%,var(--line) 65%,var(--accent2)) border-box}
-.box .tools{gap:8px;padding:6px 0 0}
-.box .tools button,.box .tools select{background-color:var(--code)}
-.box .models{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;border-top:1px dashed var(--line);padding:8px 0 0}
-.box .models>*{flex:0 0 auto;border-radius:999px}
-.box .tools .send{width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 45%,transparent)}
-.send svg{width:22px;height:22px;stroke-width:2.6}
-.send:hover:not(:disabled) svg{transform:translateY(-3px);transition:transform .2s}
-.box .tools .icon{border-radius:14px}
+/* prompt bar: add on the left, text in the middle, send on the right */
+.composer .box{border-radius:30px;padding:7px;background:var(--card);border:1.5px solid var(--line)}
+.composer .box:focus-within{border-color:var(--accent)}
+.promptrow{display:flex;align-items:flex-end;gap:6px}
+.promptrow textarea{flex:1;min-width:0;min-height:44px!important;padding:11px 8px!important;line-height:22px}
+.promptrow .round{width:44px;height:44px;flex:none;padding:0;border-radius:50%;display:grid;place-items:center;border:0;background:var(--soft);color:var(--accent)}
+.promptrow .send{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on)}
+.promptrow .send svg{width:21px;height:21px}
+.promptrow .send:disabled{opacity:.35}
+.promptrow .stop{background:#f0616d22;color:#f0616d}
+.promptrow .stop:not([hidden])~.send:disabled{display:none}
 
-/* chat backgrounds */
-#sky{position:fixed;inset:0;pointer-events:none;z-index:20;opacity:calc(var(--strength,.6)*.55)}
-:root[data-bg=aurora] .thread{background:linear-gradient(120deg,color-mix(in srgb,var(--accent) calc(var(--strength)*45%),transparent),transparent 40%,color-mix(in srgb,var(--accent2) calc(var(--strength)*55%),transparent),transparent 80%);background-size:300% 300%;animation:flow 9s ease-in-out infinite alternate}
-@keyframes flow{to{background-position:100% 100%}}
-:root[data-bg=waves] .thread{background:repeating-radial-gradient(circle at 50% 120%,transparent 0 34px,color-mix(in srgb,var(--accent) calc(var(--strength)*30%),transparent) 34px 40px);animation:waves 3s linear infinite}
-@keyframes waves{from{background-size:100% 100%}50%{background-size:108% 108%}to{background-size:100% 100%}}
-:root[data-bg=grid] .thread{background:linear-gradient(color-mix(in srgb,var(--accent) calc(var(--strength)*35%),transparent) 1px,transparent 1px) 0 0/36px 36px,linear-gradient(90deg,color-mix(in srgb,var(--accent2) calc(var(--strength)*35%),transparent) 1px,transparent 1px) 0 0/36px 36px;animation:gridmove 4s linear infinite}
-@keyframes gridmove{to{background-position:36px 36px,36px 36px}}
-:root[data-bg=image] .thread{background:linear-gradient(color-mix(in srgb,var(--bg) calc(100% - var(--strength)*80%),transparent),color-mix(in srgb,var(--bg) calc(100% - var(--strength)*80%),transparent)),var(--picture) center/cover}
+/* solid chat background */
+.thread{background:var(--paint,transparent)}
+
+/* my messages stand apart from the AI's */
+.msg.user .bubble{background:#4f46e5;border:0;color:#fff}
+.msg.user .bubble :is(a,h3){color:#fff}
+.msg.user .bubble code{background:#0004;color:#fff}
+.msg.agent .agentbox,.agentbox{border-left:4px solid var(--accent)}
+
+/* chat list folding, search */
+.chat.folded{grid-template-columns:minmax(0,1fr)}.chat.folded>aside{display:none}
+.listbtn{display:block!important;font-size:18px;padding:4px 10px}
+.findbtn{padding:6px 8px}
+header .pickbtn{max-width:34vw}
+.findbar{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.findbar input{flex:1;min-width:0}
+.msg.hit>*{outline:1px dashed #facc15;outline-offset:2px}
+.msg.current>*{outline:2px solid #facc15}
+
+/* everything the agent reported */
+.activity{border-top:1px solid var(--line);font-size:12.5px;padding-bottom:4px}
+.activity summary{border:0;background:none;list-style:none;color:var(--muted)}
+.activity .timeline{max-height:260px}
+.partial{max-height:none!important}
+
+/* free AI panel */
+.panelbar{display:flex;flex-direction:column;gap:8px}
+.filters{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.filters button{flex:none;border-radius:999px;font-size:12.5px}
+.filters .on{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.provlist{display:flex;flex-direction:column;gap:8px}
+.prov{background:var(--card);border:1px solid var(--line);border-radius:16px;flex:none}
+.prov.ready{border-left:4px solid var(--accent)}
+.prov summary{display:flex;gap:10px;align-items:center;border:0;background:none;list-style:none;padding:10px 12px}
+.prov summary .grow{display:flex;flex-direction:column;line-height:1.35}
+.prov .use{font-size:12px;white-space:nowrap}
+.provbody{display:flex;flex-direction:column;gap:12px;padding:12px;border-top:1px solid var(--line)}
+.keys{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px}
+.keyrow{display:flex;gap:8px;align-items:center;padding:8px 10px}.keyrow+.keyrow{border-top:1px solid var(--line)}
+.keyrow .grow{display:flex;flex-direction:column}
+.addkey{display:grid;grid-template-columns:1fr 1.4fr auto;gap:6px}.addkey input{min-width:0}
+input.switch{appearance:none;width:38px;height:22px;padding:0;border-radius:999px;position:relative;cursor:pointer;background:var(--line)}
+input.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .2s}
+input.switch:checked{background:var(--accent)}input.switch:checked::after{left:18px}
+
+/* railway accounts */
+#accounts .card{gap:8px;padding:14px}
+#accounts .avatar{width:34px;height:34px;border-radius:10px;font-size:15px}
+.agentuse{display:flex;flex-direction:column;gap:4px}
+.meter{height:7px;border-radius:9px;background:var(--code);overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
 
 /* shapes and switches */
 :root[data-shape=square] :is(button,input,select,.card,.tile,.box,.bubble,.agentbox,.tab){border-radius:4px!important}
@@ -53,9 +88,8 @@ input[type=color]{width:44px;height:34px;padding:2px}input[type=range]{padding:0
 :root[data-train=off] nav{padding-bottom:12px}
 
 @media(max-width:760px){
-#fab{top:auto;bottom:45%;padding:6px 4px 7px;opacity:.93}#fab .fabtext{display:none}#fab .orb{width:28px;height:28px}
-.box .tools .send,.box .tools .icon{height:46px;width:46px}
-.box .tools select{flex:1;min-width:0}
-.pickbtn{max-width:40vw}
-#aimodelchip{max-width:55vw}
-.composer .box{border-radius:24px}}
+.addkey{grid-template-columns:1fr}
+.pickbtn{max-width:30vw}
+.freetab{background:linear-gradient(120deg,var(--soft),var(--card));color:var(--accent)}
+.prov .use{display:none}
+.composer .box{border-radius:28px}}

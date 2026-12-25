@@ -26,7 +26,7 @@ function drawPicker() {
   if (!aiData) return;
   if (aiPid !== 'auto' && !provider(aiPid)) aiPid = 'auto';
   const p = provider(aiPid), name = p ? p.name : '✨ Auto';
-  $('aipick').textContent = $('aimodelchip').textContent = name + (aiModel ? ' · ' + aiModel : '') + ' ▾';
+  $('aipick').textContent = name + (aiModel ? ' · ' + aiModel : '') + ' ▾';
   $('aisub').textContent = p ? p.limit : 'Moves to the next AI when one is blocked';
   $('aimodel').value = aiModel;
   $('aimodel').disabled = !p;
@@ -36,7 +36,7 @@ function drawPicker() {
     const sign = r.id === 'auto' ? 'any AI' : state_of(r);
     const b = btn('', () => {
       setModel(r.id);
-      if (r.id !== 'auto' && !r.slots) { note('Add a key for ' + r.name + ' first.'); location.hash = '#panel'; $('panelfind').value = r.name; drawPanel(); return; }
+      if (r.id !== 'auto' && !r.slots) { note('Add a key for ' + r.name + ' first.'); opened.add(r.id); $('panelfind').value = r.name; location.hash = '#panel'; drawPanel(); return; }
       loadModels_ai();
     }, 'aitile' + (r.id === aiPid ? ' on' : ''));
     b.append(el('span', 'avatar', r.name[0]), el('b', '', r.name), el('small', sign === 'ready' ? 'ok' : 'muted', sign));
@@ -60,67 +60,84 @@ async function loadAIs() {
 }
 async function changeAI(id, fields) { if (await call('ai', {id, ...fields})) loadAIs(); }
 
-/* The management panel: usage, accounts (keys) and settings of every AI. */
+/* The management panel: usage, then one expandable row per AI with its accounts (keys). */
+let panelShow = 'all';
+const opened = new Set();
+const FILTERS = {all: ['All', () => true], on: ['Connected', p => p.keys.length > 0],
+  free: ['No key needed', p => p.keyless], off: ['Not connected', p => !p.keyless && !p.keys.length]};
+
 function drawPanel() {
   if (!aiData) return;
   const all = aiData.providers, sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
   $('aitotals').replaceChildren(
-    tile('AIs connected', all.filter(p => !p.keyless && p.keys.length).length),
+    tile('AIs connected', all.filter(FILTERS.on[1]).length),
     tile('Keys', all.reduce((n, p) => n + p.keys.length, 0)),
     tile('Requests today', sum(all, 'requests')),
     tile('Tokens today', sum(all, 'tokens').toLocaleString('en')));
   const days = [...Array(7)].map((_, i) => new Date(Date.parse(aiData.today) - (6 - i) * 864e5).toISOString().slice(0, 10));
   const counts = days.map(d => sum(Object.values(aiData.usage[d] || {}), 'requests'));
   const max = Math.max(1, ...counts);
-  const top = {};
-  days.forEach(d => Object.entries(aiData.usage[d] || {}).forEach(([id, u]) => {
-    top[id] ||= {requests: 0, tokens: 0};
-    top[id].requests += u.requests; top[id].tokens += u.tokens;
-  }));
-  $('aiusage').replaceChildren(el('h2', '', 'Usage, last 7 days'),
+  $('aiusage').replaceChildren(el('h2', '', 'Requests, last 7 days'),
     el('div', 'bars', ...days.map((d, i) => {
       const bar = el('i');
-      bar.style.height = counts[i] / max * 80 + 2 + 'px';
+      bar.style.height = counts[i] / max * 60 + 2 + 'px';
       return el('div', '', el('small', '', counts[i]), bar, el('small', 'muted', d.slice(5)));
-    })),
-    ...Object.entries(top).sort((a, b) => b[1].requests - a[1].requests).map(([id, u]) =>
-      stat(provider(id)?.name || id, u.requests + ' requests · ' + u.tokens.toLocaleString('en') + ' tokens')));
+    })));
+  $('panelfilter').replaceChildren(...Object.entries(FILTERS).map(([id, [label, test]]) =>
+    btn(label + ' ' + all.filter(test).length, () => { panelShow = id; drawPanel(); }, id === panelShow ? 'on' : '')));
   const find = $('panelfind').value.trim().toLowerCase();
-  // Keep what is being typed when the panel is redrawn.
-  $('aicards').replaceChildren(...all.filter(p => p.name.toLowerCase().includes(find)).map(providerCard));
+  const rows = all.filter(p => FILTERS[panelShow][1](p) && p.name.toLowerCase().includes(find));
+  $('aicards').replaceChildren(...rows.length ? rows.map(providerCard) : [el('p', 'muted', 'Nothing here.')]);
 }
 
 function providerCard(p) {
-  const toggle = el('input');
+  const toggle = el('input', 'switch');
   toggle.type = 'checkbox';
   toggle.checked = p.enabled;
   toggle.onchange = () => changeAI(p.id, {enabled: toggle.checked});
-  const model = el('input', 'grow');
-  model.value = p.model; model.dir = 'ltr'; model.placeholder = 'default model (empty = automatic)';
+  const model = el('input'), list = el('datalist');
+  list.id = 'm-' + p.id;
+  model.setAttribute('list', list.id);
+  model.value = p.model; model.dir = 'ltr'; model.placeholder = 'automatic';
+  model.onfocus = async () => {
+    model.onfocus = null;
+    if (!p.slots) return;
+    const data = await call('ai-models?' + query({id: p.id}));
+    if (data) list.replaceChildren(...data.models.map(m => new Option(m)));
+  };
   model.onchange = () => changeAI(p.id, {model: model.value});
-  const label = el('input', 'grow'), add = el('input', 'grow');
+  const label = el('input'), add = el('input');
   label.placeholder = 'Account name (optional)';
   add.type = 'password'; add.placeholder = 'API key'; add.autocomplete = 'off';
-  const link = el('a', '', p.keyless ? 'Website' : 'Get a key');
+  const link = el('a', '', p.keyless ? 'Website ↗' : 'Get a key ↗');
   link.href = p.url; link.target = '_blank'; link.rel = 'noopener';
-  const paused = (p.keyless ? [p] : p.keys).some(k => k.blocked_until * 1000 > Date.now());
+  const isPaused = k => k.blocked_until * 1000 > Date.now();
+  const paused = (p.keyless ? [p] : p.keys).some(isPaused);
   const left = Object.entries(p.remaining).map(([k, v]) => k + ': ' + v).join(', ');
-  return el('div', 'card', el('div', 'row', el('span', 'avatar', p.name[0]), auto('h2', 'grow', p.name),
-      el('span', 'badge ' + (state_of(p) === 'ready' ? 'ok' : ''), state_of(p))),
-    el('small', 'muted', p.limit), link,
-    stat('Today', p.requests + ' requests · ' + p.tokens + ' tokens'),
-    left ? stat('Left (reported by provider)', left) : null,
-    ...p.keys.map(k => el('div', 'row keyrow', el('span', 'grow', (k.label || 'Key') + ' …' + k.tail),
-      el('small', 'muted', k.requests + ' req · ' + k.tokens + ' tok'),
-      btn('Remove', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger'),
-      k.blocked_until * 1000 > Date.now() ? el('small', 'bad', 'paused: ' + k.error.slice(0, 90)) : null)),
-    p.keyless ? null : el('div', 'row', label, add,
-      btn('Add key', () => add.value.trim() && changeAI(p.id, {add: add.value, label: label.value}), 'primary')),
-    el('div', 'row', model),
-    p.keyless && paused ? el('small', 'bad', p.error.slice(0, 120)) : null,
-    el('div', 'row', el('label', 'check grow', toggle, 'Use it'),
-      paused ? btn('Try again now', () => changeAI(p.id, {unblock: true})) : null,
-      p.custom ? btn('Delete this AI', () => sure('Delete ' + p.name + '?') && changeAI(p.id, {delete: true}), 'danger') : null));
+  const row = el('details', 'prov ' + state_of(p).replace(' ', ''),
+    el('summary', '', el('span', 'avatar', p.name[0]),
+      el('span', 'grow', el('b', '', p.name), el('small', 'muted', p.keyless ? 'no key needed' : p.keys.length + ' account(s)')),
+      el('span', 'use muted', p.requests + ' today'),
+      el('span', 'badge ' + (state_of(p) === 'ready' ? 'ok' : paused ? 'bad' : ''), state_of(p))),
+    el('div', 'provbody',
+      el('div', 'row', el('small', 'muted grow', p.limit), link),
+      el('div', 'summary', tile('Requests today', p.requests), tile('Tokens today', p.tokens.toLocaleString('en'))),
+      left ? stat('Left (reported by provider)', left) : null,
+      p.keys.length ? el('div', 'keys', ...p.keys.map(k => el('div', 'keyrow',
+        el('span', 'dot ' + (isPaused(k) ? 'bad' : 'ok'), '●'),
+        el('span', 'grow', el('b', '', k.label || 'Account'), el('small', 'muted ltr', '••••' + k.tail + ' · ' + k.requests + ' requests · ' + k.tokens + ' tokens'),
+          isPaused(k) ? el('small', 'bad', 'paused: ' + k.error.slice(0, 120)) : null),
+        btn('✕', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger')))) : null,
+      p.keyless ? null : el('div', 'addkey', label, add,
+        btn('+ Add account', () => add.value.trim() && changeAI(p.id, {add: add.value, label: label.value}), 'primary')),
+      el('label', 'modelline', 'Default model', model, list),
+      p.keyless && paused ? el('small', 'bad', p.error.slice(0, 120)) : null,
+      el('div', 'row', el('label', 'check grow', toggle, 'Enabled'),
+        paused ? btn('Try again now', () => changeAI(p.id, {unblock: true})) : null,
+        p.custom ? btn('Delete this AI', () => sure('Delete ' + p.name + '?') && changeAI(p.id, {delete: true}), 'danger') : null)));
+  row.open = opened.has(p.id);
+  row.ontoggle = () => row.open ? opened.add(p.id) : opened.delete(p.id);
+  return row;
 }
 
 function aiMessage(m) {
@@ -188,7 +205,6 @@ async function aiSend() {
 
 function openPage() {
   $('modeldrawer').hidden = true;
-  $('fab').hidden = aiOpen() || panelOpen();
   if (!aiOpen() && !panelOpen()) return;
   loadAIs().then(loadModels_ai);
   aiDrawn = '';
@@ -201,15 +217,11 @@ $('aitext').onkeydown = e => {
 $('aistop').onclick = async () => { await call('ai-stop', {chat: aiChat}); aiRefresh(); };
 $('ainew').onclick = () => { openChatAI(null); $('aitext').focus(); };
 $('aidelete').onclick = async () => { if (sure('Delete this chat?') && await call('ai-delete', {chat: aiChat})) openChatAI(null); };
-$('aimenu').onclick = () => $('aiside').classList.toggle('open');
+$('aimenu').onclick = () => toggleList($('aiside'));
 $('aipick').onclick = $('aimodelchip').onclick = () => { $('modeldrawer').hidden = !$('modeldrawer').hidden; drawPicker(); };
 $('modeldrawer').querySelector('[data-close]').onclick = () => $('modeldrawer').hidden = true;
 $('aifind').oninput = drawPicker;
 $('panelfind').oninput = drawPanel;
 $('aimodel').onchange = () => setModel(aiPid, $('aimodel').value.trim());
-$('custom').onsubmit = async e => {
-  e.preventDefault();
-  if (await call('ai-custom', Object.fromEntries(new FormData(e.target)))) { e.target.reset(); loadAIs(); }
-};
 window.addEventListener('hashchange', openPage);
 new MutationObserver(() => openPage()).observe($('app'), {attributes: true});
