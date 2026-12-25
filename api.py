@@ -153,7 +153,8 @@ async def state(request):
             "messages": [{"role": r["role"], "ts": r["ts"], "text": r["text"],
                           "html": render.markup(r["text"]), "meta": r.get("meta")} for r in agent.history(db, cid)]}
     return web.json_response({
-        "chats": [{"id": c["id"], "title": c["title"], "account": c["account"], "busy": c["id"] in agent.LIVE}
+        "chats": [{"id": c["id"], "title": c["title"], "account": c["account"], "busy": c["id"] in agent.LIVE,
+                   "has_task": bool(c["task_id"])}
                   for c in agent.chats(db)],
         "accounts": [{"name": name, "limited": a.get("blocked_until", 0) > time.time()}
                      for name, a in agent.accounts(db).items()],

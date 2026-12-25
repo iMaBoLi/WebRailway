@@ -61,12 +61,45 @@ function openChat(id) {
   $('side').classList.remove('open');
   refresh();
 }
-function chatButton(c, detail) {
-  const node = btn('', () => openChat(c.id), c.id === chat ? 'on' : '');
-  node.append(c.title || 'New chat', el('small', '', detail));
-  node.dir = 'auto';
-  return node;
+/* A chat in a list: its name cut to the box, and a three-dot button for its actions. */
+function chatRow(title, detail, on, open, items) {
+  const node = btn('', open, 'chatname');
+  node.append(auto('span', '', title), detail ? auto('small', '', detail) : '');
+  node.title = title;
+  const dots = btn('⋮', () => openMenu(dots, items()), 'dots');
+  dots.setAttribute('aria-label', 'Chat options');
+  return el('div', 'chatrow' + (on ? ' on' : ''), node, dots);
 }
+function openMenu(anchor, items) {
+  const menu = $('chatmenu');
+  menu.replaceChildren(...items.map(([label, run, cls]) => btn(label, () => { menu.hidden = true; run(); }, cls)));
+  menu.hidden = false;
+  const at = anchor.getBoundingClientRect();
+  menu.style.top = Math.max(8, Math.min(at.bottom + 4, innerHeight - menu.offsetHeight - 8)) + 'px';
+  menu.style.left = Math.max(8, at.right - menu.offsetWidth) + 'px';
+}
+document.addEventListener('click', e => { if (!e.target.closest('#chatmenu, .dots')) $('chatmenu').hidden = true; }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('chatmenu').hidden = true; });
+window.addEventListener('resize', () => $('chatmenu').hidden = true);
+
+function chatItems(id) {
+  const info = () => state.chats.find(c => c.id === id) || {};
+  return [
+    info().has_task && !info().busy ? ['🔄 Check result', async () => { if (await call('last', {chat: id})) openChat(id); }] : null,
+    ['➡️ Continue in a new chat', async () => { const data = await call('continue', {chat: id}); if (data) openChat(data.chat); }],
+    ['✏️ Rename', async () => {
+      const title = prompt('New title', info().title);
+      if (title && await call('rename', {chat: id, title})) { drawFind(); refresh(); }
+    }],
+    ['📄 Export HTML', () => location.href = '/api/export?chat=' + id],
+    ['📝 Export Markdown', () => location.href = '/api/export?format=md&chat=' + id],
+    ['🗑️ Delete chat', async () => {
+      if (!sure('Delete this chat?') || !await call('delete-chat', {chat: id})) return;
+      if (id === chat) openChat(null); else await refresh();
+      drawFind();
+    }, 'danger']].filter(Boolean);
+}
+const chatButton = (c, detail) => chatRow(c.title || 'New chat', detail, c.id === chat, () => openChat(c.id), () => chatItems(c.id));
 
 function message(m) {
   const role = ['user', 'agent'].includes(m.role) ? m.role : 'system';
@@ -76,7 +109,7 @@ function message(m) {
   const meta = m.meta && el('div', 'meta', ...[
     el('span', 'cost', m.meta.cents ? '💰 ' + (m.meta.shared ? '≈ ' : '') + cost(m.meta.cents) : '💰 cost not reported'),
     el('span', '', '🧠 ' + m.meta.model + (m.meta.effort ? ' · ' + m.meta.effort : '')),
-    el('span', '', '⏱ ' + duration(m.meta.seconds)),
+    el('span', '', '⏱️ ' + duration(m.meta.seconds)),
     m.meta.steps ? el('span', '', m.meta.steps + ' steps') : null,
     el('span', '', m.meta.account)].filter(Boolean));
   if (meta && m.meta.shared) meta.title = 'Other chats ran on this account at the same time, so their cost may be included.';
@@ -94,7 +127,7 @@ function message(m) {
 }
 
 const todoList = todos => el('ul', 'todos', ...todos.map(t =>
-  el('li', t.status, el('span', 'mark', TODO_MARK[t.status] || '○'), auto('span', '', t.text))));
+  el('li', t.status, el('span', 'mark', TODO_MARK[t.status] || '⚪'), auto('span', '', t.text))));
 const timelineOf = events => el('ol', 'timeline', ...events.map(e => el('li', e.kind,
   el('time', 'muted', new Date(e.ts * 1000).toLocaleTimeString()), auto('span', '', e.text))));
 
@@ -120,7 +153,7 @@ function drawChats() {
 
 const cost = cents => '$' + (cents / 100).toFixed(2);
 const duration = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-const TODO_MARK = {completed: '✓', in_progress: '▸'};
+const TODO_MARK = {completed: '✅', in_progress: '⏳'};
 
 /* Everything known about the running request. Rebuilt on each poll, keeping the reader's scroll. */
 function drawLive(live) {
@@ -199,8 +232,6 @@ function draw() {
   $('approve').hidden = !(current && current.pending && !live);
   $('send').disabled = !!live;
   $('stop').hidden = !live && !(current && current.pending);
-  $('last').hidden = !!live || !(current && current.has_task);
-  ['continue', 'rename', 'exporthtml', 'exportmd', 'delete'].forEach(id => $(id).disabled = !current);
 
   const busy = new Set(state.chats.filter(c => c.busy).map(c => c.id));
   const finished = [...wasBusy].some(id => !busy.has(id));
@@ -281,7 +312,7 @@ async function addFiles(list) {
 
 function drawFiles() {
   $('files').hidden = !files.length;
-  $('files').replaceChildren(...files.map(f => btn('📎 ' + f.name + ' ✕', () => {
+  $('files').replaceChildren(...files.map(f => btn('📎 ' + f.name + ' ❌', () => {
     files = files.filter(other => other !== f);
     drawFiles();
   })));
@@ -516,7 +547,7 @@ function toggleList(aside) {
 if (localStorage.folded) document.querySelectorAll('.page.chat').forEach(p => p.classList.add('folded'));
 $('menu').onclick = () => toggleList($('side'));
 document.addEventListener('click', e => {
-  if (!e.target.closest('aside, .listbtn')) document.querySelectorAll('aside.open').forEach(a => a.classList.remove('open'));
+  if (!e.target.closest('aside, .listbtn, #chatmenu')) document.querySelectorAll('aside.open').forEach(a => a.classList.remove('open'));
 }, true);
 
 /* Search inside the open chat. */
@@ -570,19 +601,9 @@ $('runopts').querySelector('[data-close]').onclick = () => $('runopts').hidden =
 $('allow').onclick = () => onChat('decide', {allow: true});
 $('deny').onclick = () => onChat('decide', {allow: false});
 $('stop').onclick = () => onChat('stop');
-$('last').onclick = () => onChat('last');
 $('unquote').onclick = () => setQuote('');
-$('continue').onclick = async () => { const data = await call('continue', {chat}); if (data) openChat(data.chat); };
-$('rename').onclick = () => {
-  const title = prompt('New title', state.current.title);
-  if (title) onChat('rename', {title});
-};
-$('delete').onclick = async () => { if (sure('Delete this chat?') && await call('delete-chat', {chat})) openChat(null); };
-$('exporthtml').onclick = () => location.href = '/api/export?chat=' + chat;
-$('exportmd').onclick = () => location.href = '/api/export?format=md&chat=' + chat;
 $('exportall').onclick = () => location.href = '/api/export?all=1';
 $('notify').onclick = () => window.Notification && Notification.requestPermission();
-document.querySelector('.menu div').onclick = () => document.querySelector('.menu').open = false;
 window.onhashchange = route;
 route();
 start().then(signInResult);

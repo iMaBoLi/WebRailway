@@ -1,7 +1,7 @@
 :root{--bg:#eef3f2;--panel:#fff;--card:#fff;--line:#d9e4e2;--text:#0f1f1d;--muted:#5b7370;--accent:#0f8f78;--accent2:#0784a8;--on:#fff;--soft:#dcf3ee;--code:#f0f5f4;--glow:#14b89a22;--shadow:0 8px 28px #0b2b2614}
 :root[data-theme=dark]{--bg:#07100f;--panel:#0b1716;--card:#0f1e1c;--line:#1d3532;--text:#e4f4f0;--muted:#86a5a0;--accent:#2ee6b6;--accent2:#38c6f4;--on:#03211b;--soft:#10332d;--code:#061110;--glow:#2ee6b61f;--shadow:0 10px 34px #0007}
 *{box-sizing:border-box}[hidden]{display:none!important}
-body{margin:0;height:100vh;height:100dvh;color:var(--text);font:14px/1.65 Inter,Vazirmatn,"Segoe UI",Tahoma,sans-serif;background:radial-gradient(900px 520px at 100% -10%,var(--glow),transparent),radial-gradient(700px 460px at -10% 110%,var(--glow),transparent),var(--bg)}
+body{margin:0;height:100vh;height:100dvh;color:var(--text);font:14px/1.65 Inter,Vazirmatn,"Noto Color Emoji","Segoe UI",Tahoma,sans-serif;background:radial-gradient(900px 520px at 100% -10%,var(--glow),transparent),radial-gradient(700px 460px at -10% 110%,var(--glow),transparent),var(--bg)}
 h1{font-size:23px;margin:0}h2{font-size:16px;margin:0}a{color:var(--accent)}
 button,input,select,textarea,summary{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 13px}
 button,summary{cursor:pointer;font-weight:500;transition:border-color .2s,transform .15s,box-shadow .2s,background .2s}
@@ -47,9 +47,6 @@ aside{border-right:1px solid var(--line);padding:12px;display:flex;flex-directio
 .thread{display:flex;flex-direction:column;min-width:0;min-height:0}
 header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
 .heading{display:flex;flex-direction:column;align-items:flex-start}.heading b{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.menu{position:relative}.menu summary{list-style:none}
-.menu div{position:absolute;right:0;top:110%;z-index:4;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;display:flex;flex-direction:column;width:230px;box-shadow:var(--shadow)}
-.menu div button{border:0;text-align:start}
 #log{flex:1;min-height:0;overflow-y:auto;padding:20px 16px}
 .msg{max-width:800px;margin:0 auto 18px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .msg.user{align-items:flex-end}
@@ -65,7 +62,7 @@ header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1
 .line{white-space:pre-wrap;unicode-bidi:plaintext;text-align:start}.gap{height:10px}
 h3{font-size:15px;margin:10px 0 4px;unicode-bidi:plaintext;text-align:start}
 .empty{max-width:520px;margin:12vh auto;text-align:center;color:var(--muted)}
-code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:var(--code);padding:1px 5px;border-radius:5px;direction:ltr;unicode-bidi:isolate}
+code{font-family:ui-monospace,Consolas,monospace,"Noto Color Emoji";font-size:12.5px;background:var(--code);padding:1px 5px;border-radius:5px;direction:ltr;unicode-bidi:isolate}
 pre{position:relative;direction:ltr;text-align:left;background:var(--code);border:1px solid var(--line);border-radius:12px;padding:32px 12px 10px;overflow:auto;margin:8px 0;max-height:60vh}
 pre code{padding:0;background:none}
 .copy{position:absolute;top:5px;right:6px;font-size:11px;padding:0 8px}
@@ -103,15 +100,11 @@ pre code{padding:0;background:none}
 .box{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:8px;box-shadow:var(--shadow);transition:border-color .2s,box-shadow .2s}
 .box:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px var(--glow),var(--shadow)}
 .box textarea{display:block;width:100%;border:0;background:none;resize:none;outline:0;min-height:52px;max-height:200px;padding:6px 8px;font-size:15px}
-.tools{display:flex;gap:6px;align-items:center}
-.box .tools button,.box select{height:38px;border-radius:999px;font-size:13px}
+.box select{height:38px;border-radius:999px;font-size:13px}
 .box select{max-width:190px;min-width:0;text-overflow:ellipsis}
-.tools .icon{width:38px;flex:none;padding:0;display:grid;place-items:center}
-#send{display:flex;gap:7px;align-items:center;padding:0 20px;overflow:hidden;flex:none}
 svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #send.fly svg{animation:fly .7s ease}
 @keyframes fly{40%{opacity:0;transform:translate(26px,-26px) scale(.6)}41%{transform:translate(-22px,22px)}}
-#stop{color:#f0616d}
 #hint{text-align:center;font-size:12px}
 #files{margin-bottom:6px}
 .banner{display:flex;gap:8px;align-items:center;background:var(--soft);border-radius:12px;padding:8px 12px}
@@ -168,10 +161,7 @@ header{padding:8px 10px}#log{padding:14px 10px}
 .composer{padding:4px 8px max(8px,env(safe-area-inset-bottom))}
 .box{border-radius:18px;padding:6px}
 .box textarea{min-height:44px;max-height:130px;font-size:16px}
-.tools .label{display:none}
-.box .tools button,.box select{height:42px}
-.tools .icon,#send{width:42px}#send{padding:0;justify-content:center;border-radius:50%}
-.box select{flex:1;max-width:none}.tools .grow{display:none}
+.box select{height:42px;flex:1;max-width:none}
 #hint{display:none}
 .progress{max-height:34vh}.timeline{max-height:84px}
 .grid{grid-template-columns:1fr}}

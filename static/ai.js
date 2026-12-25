@@ -109,7 +109,7 @@ function providerCard(p) {
   const label = el('input'), add = el('input');
   label.placeholder = 'Account name (optional)';
   add.type = 'password'; add.placeholder = 'API key'; add.autocomplete = 'off';
-  const link = el('a', '', p.keyless ? 'Website ↗' : 'Get a key ↗');
+  const link = el('a', '', p.keyless ? '🔗 Website' : '🔗 Get a key');
   link.href = p.url; link.target = '_blank'; link.rel = 'noopener';
   const isPaused = k => k.blocked_until * 1000 > Date.now();
   const paused = (p.keyless ? [p] : p.keys).some(isPaused);
@@ -124,10 +124,10 @@ function providerCard(p) {
       el('div', 'summary', tile('Requests today', p.requests), tile('Tokens today', p.tokens.toLocaleString('en'))),
       left ? stat('Left (reported by provider)', left) : null,
       p.keys.length ? el('div', 'keys', ...p.keys.map(k => el('div', 'keyrow',
-        el('span', 'dot ' + (isPaused(k) ? 'bad' : 'ok'), '●'),
+        el('span', 'dot', isPaused(k) ? '🔴' : '🟢'),
         el('span', 'grow', el('b', '', k.label || 'Account'), el('small', 'muted ltr', '••••' + k.tail + ' · ' + k.requests + ' requests · ' + k.tokens + ' tokens'),
           isPaused(k) ? el('small', 'bad', 'paused: ' + k.error.slice(0, 120)) : null),
-        btn('✕', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger')))) : null,
+        btn('❌', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger')))) : null,
       p.keyless ? null : el('div', 'addkey', label, add,
         btn('+ Add account', () => add.value.trim() && changeAI(p.id, {add: add.value, label: label.value}), 'primary')),
       el('label', 'modelline', 'Default model', model, list),
@@ -159,12 +159,12 @@ async function aiRefresh() {
   if (id !== aiChat) return;
   const log = $('ailog'), live = data.live;
   $('aichats').replaceChildren(...[...data.chats].reverse().map(c => {
-    const b = btn((c.busy ? '⏳ ' : '') + c.title, () => openChatAI(c), c.id === id ? 'on' : '');
-    b.dir = 'auto';
-    return b;
+    return chatRow((c.busy ? '⏳ ' : '') + c.title, '', c.id === id, () => openChatAI(c), () => [['🗑️ Delete chat', async () => {
+      if (!sure('Delete this chat?') || !await call('ai-delete', {chat: c.id})) return;
+      if (c.id === aiChat) openChatAI(null); else aiRefresh();
+    }, 'danger']]);
   }));
   $('ainame').textContent = data.chats.find(c => c.id === data.id)?.title || 'New chat';
-  $('aidelete').hidden = !data.id;
   $('aistop').hidden = !live;
   $('aisend').disabled = !!live;
   const key = JSON.stringify([data.id, data.messages.length]);
@@ -216,7 +216,6 @@ $('aitext').onkeydown = e => {
 };
 $('aistop').onclick = async () => { await call('ai-stop', {chat: aiChat}); aiRefresh(); };
 $('ainew').onclick = () => { openChatAI(null); $('aitext').focus(); };
-$('aidelete').onclick = async () => { if (sure('Delete this chat?') && await call('ai-delete', {chat: aiChat})) openChatAI(null); };
 $('aimenu').onclick = () => toggleList($('aiside'));
 $('aipick').onclick = $('aimodelchip').onclick = () => { $('modeldrawer').hidden = !$('modeldrawer').hidden; drawPicker(); };
 $('modeldrawer').querySelector('[data-close]').onclick = () => $('modeldrawer').hidden = true;

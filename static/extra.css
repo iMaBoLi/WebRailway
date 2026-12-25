@@ -38,16 +38,15 @@ nav{padding-bottom:42px}
 @keyframes popin{from{opacity:0;transform:translateY(22px) scale(.96)}}
 aside:not(.open){animation:slidein .45s ease backwards}
 @keyframes slidein{from{opacity:0;transform:translateX(-24px)}}
-.themes:not([hidden]),.menu[open]>div,#aisettings:not([hidden]),#saver:not([hidden]),.banner:not([hidden]){animation:popin .25s ease backwards}
+.themes:not([hidden]),#chatmenu:not([hidden]),#aisettings:not([hidden]),#saver:not([hidden]),.banner:not([hidden]){animation:popin .25s ease backwards}
 .composer .box{animation:popin .5s ease backwards}
 button,.tab,.card,.tile,input,select{transition:transform .18s ease,box-shadow .2s,border-color .2s,background-color .2s}
 button:hover:not(:disabled),.tab:hover{transform:translateY(-2px)}
 button:active:not(:disabled),.tab:active{transform:scale(.94)}
 .card:hover,.tile:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
 #signin:hover{transform:none}
-.tab:hover svg{animation:wiggle .5s ease}
+.tab:hover i{animation:wiggle .5s ease}
 @keyframes wiggle{30%{transform:rotate(-14deg) scale(1.15)}65%{transform:rotate(10deg)}}
-.list button:hover{transform:translateX(4px)}
 
 @media(max-width:760px){
 #aimenu{display:block}

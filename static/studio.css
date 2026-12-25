@@ -93,3 +93,37 @@ input.switch:checked{background:var(--accent)}input.switch:checked::after{left:1
 .freetab{background:linear-gradient(120deg,var(--soft),var(--card));color:var(--accent)}
 .prov .use{display:none}
 .composer .box{border-radius:28px}}
+
+/* chat lists: one side for every language, names cut to the box, no sideways scrolling */
+aside{min-width:0}
+.list{overflow-x:hidden}
+.chatrow{display:flex;align-items:center;flex:none;min-width:0;border:1px solid transparent;border-radius:10px}
+.chatrow:hover{background:var(--soft)}
+.chatrow.on{background:var(--soft);border-color:var(--line)}
+.list .chatname{flex:1;min-width:0;text-align:left;padding:7px 10px}
+.chatname span,.chatname small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left;unicode-bidi:isolate}
+.list .dots{width:30px;padding:4px 0;margin-right:4px;text-align:center;font-size:18px;color:var(--muted)}
+.list .chatrow button:hover:not(:disabled){transform:none}
+.list .dots:hover{color:var(--accent);border-color:var(--line)}
+#chatmenu{position:fixed;z-index:11;width:230px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
+#chatmenu button{border:0;text-align:left}
+#chatmenu button:hover{background:var(--soft);transform:none}
+.sidefoot{display:flex;gap:6px;margin-top:auto}.sidefoot button{flex:1;min-width:0;font-size:12px;padding:6px 4px;white-space:nowrap;overflow:hidden}
+
+/* icons */
+.tab i{font-style:normal;display:inline-block;line-height:1;font-size:17px}
+.promptrow #aimodelchip{font-size:20px}
+
+/* header: a live neon sky with speed lines behind the train */
+nav{color:#fff;border-bottom:0;box-shadow:0 4px 24px #d9267a55;
+background:repeating-linear-gradient(115deg,transparent 0 46px,#ffffff17 46px 49px,transparent 49px 90px,#ffffff0d 90px 104px),
+linear-gradient(100deg,#1b0b4b,#6d1fc4,#e0247c,#ff6a2b,#e0247c,#6d1fc4,#1b0b4b);
+background-size:auto,200% 100%;animation:neon 12s linear infinite}
+@keyframes neon{from{background-position:0 0,0 0}to{background-position:397px 0,200% 0}}
+nav::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(60% 120% at 50% 0,#ffd16655,transparent 70%);animation:beat 2.4s ease-in-out infinite}
+@keyframes beat{50%{opacity:.25}}
+nav .side,nav .brand{position:relative}
+nav .tab{background:#12062ecc;border-color:#ffffff40;color:#fff}
+nav a.tab.on{background:linear-gradient(120deg,#ffd166,#ff8a3d);border-color:transparent;color:#2a0b12}
+nav .brand b{background:none;color:#fff;animation:none;text-shadow:0 0 14px #ff4fd8,0 2px 4px #0009}
+nav .rail{background:linear-gradient(#ffe3a3,#ffe3a3) 0 calc(100% - 3px)/100% 1.6px no-repeat,repeating-linear-gradient(90deg,#12062e 0 6px,transparent 6px 13px) bottom/13px 3px repeat-x}

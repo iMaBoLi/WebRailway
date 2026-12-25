@@ -66,7 +66,7 @@ function drawThemes() {
     return s;
   }));
   $('themes').replaceChildren(
-    el('div', 'drawerhead', el('b', 'grow', 'Themes'), btn('✕', () => $('themes').hidden = true, 'ghost')),
+    el('div', 'drawerhead', el('b', 'grow', 'Themes'), btn('❌', () => $('themes').hidden = true, 'ghost')),
     btn('🌓 Light / Dark', () => { root.dataset.theme = localStorage.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; applyLook(); }),
     el('small', 'muted', 'Color'), swatches,
     el('div', 'row', el('span', 'grow', 'My own colors'), ...colors),
