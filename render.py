@@ -51,6 +51,8 @@ def markup(text, web=True):
 
 
 PAGE_STYLE = """
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-thumb{background:var(--accent);border:3px solid transparent;background-clip:padding-box;border-radius:99px}
 :root{--bg:#07100f;--card:#0f1e1c;--line:#1d3532;--text:#e4f4f0;--muted:#86a5a0;--code:#061110;--accent:#2ee6b6}
 :root[data-theme=light]{--bg:#eef3f2;--card:#fff;--line:#d9e4e2;--text:#0f1f1d;--muted:#5b7370;--code:#f0f5f4;--accent:#0f8f78}
 *{box-sizing:border-box}

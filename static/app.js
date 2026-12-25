@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let chat = Number(localStorage.chat) || null;
 let quote = '', drawn = '', timer, noteTimer, state = null, wasBusy = new Set();
 let accountKey = '';
+let me = null; // the signed-in user
 let shown = {chat: null, count: 0}, launched = false; // for the message animations
 
 function note(text) {
@@ -19,7 +20,7 @@ async function api(path, body) {
     body: JSON.stringify(body)
   });
   const data = await response.json().catch(() => ({}));
-  if (response.status === 401 && path !== 'signin') show(false);
+  if (response.status === 401 && path !== 'signin') showSignIn();
   if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
   return data;
 }
@@ -175,7 +176,7 @@ function drawLive(live) {
     timeline,
     live.text ? auto('div', 'partial', live.text) : null);
   panel.open = localStorage.progress !== 'closed';
-  head.onclick = () => localStorage.progress = panel.open ? 'closed' : 'open';
+  head.onclick = () => { localStorage.progress = panel.open ? 'closed' : 'open'; savePrefs(); };
   box.replaceChildren(panel);
   timeline.scrollTop = stick ? timeline.scrollHeight : top;
 }
@@ -252,7 +253,6 @@ async function refresh() {
     timer = setTimeout(refresh, wasBusy.size ? 2000 : 15000);
   } catch (error) {
     if (!$('app').hidden) timer = setTimeout(refresh, 5000);
-    else show(false);
   }
 }
 
@@ -421,19 +421,6 @@ function usePreset(name) {
     full: {handoff: 'full', concise: false, effort: levels[levels.length - 1] || ''}}[name]);
 }
 
-async function loadCosts() {
-  const data = await call('costs');
-  if (!data) return;
-  const table = (title, rows) => el('div', 'tile', el('span', '', title),
-    ...rows.slice(0, 6).map(r => stat(r.name + ' ×' + r.requests, cost(r.cents) + ' · avg ' + cost(r.cents / r.requests))));
-  if (!data.requests) return $('costs').replaceChildren();
-  $('costs').replaceChildren(el('div', 'card', el('h2', '', '💰 Cost of requests sent from this site'),
-    el('div', 'muted', 'Total ' + cost(data.total) + ' · ' + data.measured + ' of ' + data.requests + ' requests measured'),
-    data.measured ? el('div', 'summary', table('By model', data.models), table('By account', data.accounts)) : null,
-    el('details', '', el('summary', '', 'Latest requests'), ...data.recent.map(r =>
-      stat((r.title || 'Chat') + ' · ' + r.model + (r.effort ? ' · ' + r.effort : ''), r.cents ? (r.shared ? '≈ ' : '') + cost(r.cents) : '—')))));
-}
-
 /* ---------------- accounts ---------------- */
 
 const money = n => '$' + Number(n).toFixed(2);
@@ -499,18 +486,132 @@ function route() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page || (page === 'panel' && a.dataset.page === 'ais')));
   $('runopts').hidden = true;
   if ($('app').hidden) return;
-  if (page === 'accounts') { loadAccounts(); loadCosts(); }
+  if (page === 'accounts') { loadAccounts(); }
 }
+/* ---------------- the signed-in user ---------------- */
+
+/* What follows the user to every browser. */
+const PREF_KEYS = ['theme', 'accent', 'look', 'folded', 'progress', 'pin', 'aiPid', 'aiModel'];
+const localPrefs = () => Object.fromEntries(PREF_KEYS.filter(k => localStorage[k] !== undefined).map(k => [k, localStorage[k]]));
+let prefsTimer;
+function savePrefs() {
+  if (!me) return;
+  clearTimeout(prefsTimer);
+  prefsTimer = setTimeout(flushPrefs, 500);
+}
+function flushPrefs() {
+  clearTimeout(prefsTimer);
+  prefsTimer = null;
+  return call('prefs', localPrefs());
+}
+/* Closing the page right after a change must not lose it. */
+window.addEventListener('pagehide', () => prefsTimer && fetch('/api/prefs', {method: 'POST', keepalive: true,
+  headers: {'Content-Type': 'application/json', 'X-Requested-With': 'railway-web'}, body: JSON.stringify(localPrefs())}));
+
+function applyPrefs(user) {
+  const other = localStorage.owner && localStorage.owner !== user.username;
+  const saved = Object.keys(user.prefs).length > 0;
+  if (other) { localStorage.removeItem('chat'); localStorage.removeItem('aiChat'); chat = null; aiChat = null; }
+  if (other || saved) {
+    PREF_KEYS.forEach(k => localStorage.removeItem(k));
+    Object.entries(user.prefs).forEach(([k, v]) => localStorage[k] = v);
+  }
+  localStorage.owner = user.username;
+  aiPid = localStorage.aiPid || 'auto';
+  aiModel = localStorage.aiModel || '';
+  document.querySelectorAll('.page.chat').forEach(p => p.classList.toggle('folded', !!localStorage.folded));
+  loadLook();
+}
+
+let signingUp = false, hasLegacy = false;
+function authMode(signup) {
+  signingUp = signup;
+  document.querySelectorAll('[data-auth]').forEach(b => b.classList.toggle('on', (b.dataset.auth === 'signup') === signup));
+  $('password2').hidden = !signup;
+  $('password2').required = signup;
+  $('password').autocomplete = signup ? 'new-password' : 'current-password';
+  $('password').minLength = signup ? 8 : 0;
+  $('oldbox').hidden = !(signup && hasLegacy);
+  $('authgo').textContent = signup ? 'Create account' : 'Sign in';
+  $('autherror').hidden = true;
+}
+async function showSignIn() {
+  if (!$('signin').hidden) return;
+  clearTimeout(timer);
+  show(false);
+  const info = await call('auth-info');
+  hasLegacy = !!info?.legacy;
+  authMode(signingUp);
+}
+
+function drawUser() {
+  const letter = me.username[0].toUpperCase();
+  $('userletter').textContent = $('userletter2').textContent = letter;
+  $('username-label').textContent = $('username2').textContent = me.username;
+  $('usersince').textContent = 'Member since ' + new Date(me.created * 1000).toLocaleDateString();
+  for (const [name, value] of Object.entries(me.counts)) $('count-' + name).textContent = value;
+  $('claimtoggle').hidden = !me.legacy;
+}
+function closeUserMenu() {
+  $('usermenu').hidden = true;
+  $('passwordform').hidden = $('claimform').hidden = true;
+  $('userbutton').setAttribute('aria-expanded', 'false');
+}
+$('userbutton').onclick = async () => {
+  if (!$('usermenu').hidden) return closeUserMenu();
+  drawUser();
+  $('usermenu').hidden = false;
+  $('userbutton').setAttribute('aria-expanded', 'true');
+  const fresh = await call('me');
+  if (fresh) { me = fresh; drawUser(); }
+};
+document.addEventListener('click', e => {
+  if (!e.target.closest('#usermenu, #userbutton') || e.target.closest('#usermenu a, #theme, #exportall, #notify')) closeUserMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeUserMenu(); });
+$('passwordtoggle').onclick = () => $('passwordform').hidden = !$('passwordform').hidden;
+$('claimtoggle').onclick = () => $('claimform').hidden = !$('claimform').hidden;
+$('passwordform').onsubmit = async e => {
+  e.preventDefault();
+  if (await call('password', {old: $('oldpass').value, new: $('newpass').value})) { e.target.reset(); closeUserMenu(); }
+};
+$('claimform').onsubmit = async e => {
+  e.preventDefault();
+  if (await call('claim', {old: $('claimpass').value})) location.reload();
+};
+
 async function start() {
+  try { me = await api('me'); }
+  catch (error) {
+    if ($('signin').hidden && $('app').hidden) { note(error.message); setTimeout(start, 5000); }
+    return;
+  }
+  applyPrefs(me);
+  drawUser();
+  if (!Object.keys(me.prefs).length) savePrefs();
   await refresh();
   if (!$('app').hidden) route();
 }
 
+document.querySelectorAll('[data-auth]').forEach(b => b.onclick = () => authMode(b.dataset.auth === 'signup'));
 $('signin').onsubmit = async e => {
   e.preventDefault();
-  if (await call('signin', {password: $('password').value})) { $('password').value = ''; start(); }
+  const fail = text => { $('autherror').textContent = text; $('autherror').hidden = false; };
+  if (signingUp && $('password').value !== $('password2').value) return fail('The two passwords are different.');
+  $('authgo').disabled = true;
+  try {
+    await api(signingUp ? 'signup' : 'signin', {username: $('username').value, password: $('password').value,
+      ...(signingUp ? {old: $('oldpassword').value} : {})});
+    location.reload(); // start clean: nothing of an earlier user stays in the page
+  } catch (error) { fail(error.message); }
+  $('authgo').disabled = false;
 };
-$('signout').onclick = async () => { await call('signout', {}); clearTimeout(timer); show(false); };
+$('signout').onclick = async () => {
+  if (prefsTimer) await flushPrefs();
+  if (!await call('signout', {})) return;
+  [...PREF_KEYS, 'chat', 'aiChat', 'owner'].forEach(k => localStorage.removeItem(k));
+  location.reload();
+};
 $('add').onsubmit = async e => {
   e.preventDefault();
   const form = e.target;
@@ -535,7 +636,7 @@ function signInResult() {
   note(added ? 'Added ' + added + '.' : failed);
   history.replaceState(null, '', location.pathname + location.hash);
 }
-$('refreshusage').onclick = () => { loadAccounts(true); loadCosts(); };
+$('refreshusage').onclick = () => loadAccounts(true);
 $('new').onclick = () => { openChat(null); $('text').focus(); };
 /* Chat lists open and close: an overlay on phones, a column that can be folded on wide screens. */
 const phone = matchMedia('(max-width:760px)');
@@ -543,8 +644,8 @@ function toggleList(aside) {
   if (phone.matches) return aside.classList.toggle('open');
   const closed = aside.closest('.page').classList.toggle('folded');
   localStorage.folded = closed ? '1' : '';
+  savePrefs();
 }
-if (localStorage.folded) document.querySelectorAll('.page.chat').forEach(p => p.classList.add('folded'));
 $('menu').onclick = () => toggleList($('side'));
 document.addEventListener('click', e => {
   if (!e.target.closest('aside, .listbtn, #chatmenu')) document.querySelectorAll('aside.open').forEach(a => a.classList.remove('open'));
@@ -590,7 +691,7 @@ $('text').oninput = grow;
 $('text').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); send(); }
 };
-$('account').onchange = () => { localStorage.pin = $('account').value; if (state) syncSettings(); };
+$('account').onchange = () => { localStorage.pin = $('account').value; savePrefs(); if (state) syncSettings(); };
 $('model').onchange = () => setPrefs({model: $('model').value});
 $('effort').onchange = () => setPrefs({effort: $('effort').value});
 $('handoff').onchange = () => setPrefs({handoff: $('handoff').value});
@@ -606,4 +707,4 @@ $('exportall').onclick = () => location.href = '/api/export?all=1';
 $('notify').onclick = () => window.Notification && Notification.requestPermission();
 window.onhashchange = route;
 route();
-start().then(signInResult);
+// themes.js, the last script, calls start() once every part is loaded.

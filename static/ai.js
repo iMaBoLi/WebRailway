@@ -18,6 +18,7 @@ function openChatAI(c) {
 function setModel(pid, model = '') {
   aiPid = localStorage.aiPid = pid;
   aiModel = localStorage.aiModel = model;
+  savePrefs();
   drawPicker();
 }
 

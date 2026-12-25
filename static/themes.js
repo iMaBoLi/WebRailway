@@ -1,13 +1,19 @@
-/* Appearance, remembered in this browser: colors, chat background, text size, shapes, motion. */
+/* Appearance, saved for the user: colors, chat background, message color, text size, shapes, motion. */
 const ACCENTS = {emerald: ['#2ee6b6', '#38c6f4'], ocean: ['#38bdf8', '#6366f1'], sunset: ['#fb923c', '#f43f5e'], rose: ['#fb7185', '#f472b6'],
   gold: ['#facc15', '#fb923c'], crimson: ['#f87171', '#fb923c'], lime: ['#a3e635', '#2dd4bf'], mono: ['#e2e8f0', '#94a3b8'],
   violet: ['#a78bfa', '#e879f9'], cyber: ['#22d3ee', '#f0abfc'], fire: ['#ff5a36', '#ffc83d'], candy: ['#ff6ad5', '#6ee7ff']};
 const BACKGROUNDS = {dark: ['', '#000000', '#0b1020', '#111827', '#1a1033', '#06231c', '#2a0f16', '#1f1f1f'],
   light: ['', '#ffffff', '#f5efe0', '#eaf2ff', '#f3ecff', '#e8f7ee', '#fdeef0', '#ececec']};
-const look = Object.assign({accent: localStorage.accent || 'emerald', custom: ['#7c3aed', '#06b6d4'], paint: {},
-  size: 14, shape: 'round', motion: true, train: true}, JSON.parse(localStorage.look || '{}'));
-localStorage.removeItem('picture');
+let look;
 const root = document.documentElement;
+function loadLook() {
+  look = Object.assign({accent: localStorage.accent || 'emerald', custom: ['#7c3aed', '#06b6d4'], paint: {}, mine: '',
+    size: 14, shape: 'round', motion: true, train: true}, JSON.parse(localStorage.look || '{}'));
+  root.dataset.theme = localStorage.theme === 'light' ? 'light' : 'dark';
+  applyLook();
+}
+/* Black or white, whichever reads better on a color. */
+const textOn = hex => [1, 3, 5].reduce((n, i, k) => n + parseInt(hex.substr(i, 2), 16) * [.299, .587, .114][k], 0) > 150 ? '#111' : '#fff';
 function applyLook() {
   localStorage.look = JSON.stringify(look);
   const [a, b] = look.accent === 'custom' ? look.custom : ACCENTS[look.accent] || ACCENTS.emerald;
@@ -23,6 +29,14 @@ function applyLook() {
   root.dataset.shape = look.shape;
   root.dataset.motion = look.motion ? 'on' : 'off';
   root.dataset.train = look.train ? 'on' : 'off';
+  if (look.mine) {
+    root.style.setProperty('--mine', look.mine);
+    root.style.setProperty('--mine-text', textOn(look.mine));
+  } else {
+    root.style.removeProperty('--mine');
+    root.style.removeProperty('--mine-text');
+  }
+  savePrefs();
 }
 
 function change(fields) { Object.assign(look, fields); applyLook(); drawThemes(); }
@@ -65,11 +79,23 @@ function drawThemes() {
     s.setAttribute('aria-label', id);
     return s;
   }));
+  const mineOwn = el('input');
+  mineOwn.type = 'color'; mineOwn.value = look.mine || '#4f46e5';
+  mineOwn.onchange = () => change({mine: mineOwn.value});
+  const mine = el('div', 'swatches', ...['', '#4f46e5', '#0284c7', '#059669', '#e11d48', '#d97706', '#7c3aed', '#334155'].map(value => {
+    const s = btn(value ? '' : 'Site', () => change({mine: value}), look.mine === value ? 'on' : '');
+    s.style.background = value || 'linear-gradient(130deg,var(--accent),var(--accent2))';
+    if (!value) s.style.color = 'var(--on)';
+    s.setAttribute('aria-label', value || 'Same as the site color');
+    return s;
+  }));
   $('themes').replaceChildren(
     el('div', 'drawerhead', el('b', 'grow', 'Themes'), btn('❌', () => $('themes').hidden = true, 'ghost')),
-    btn('🌓 Light / Dark', () => { root.dataset.theme = localStorage.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; applyLook(); }),
+    btn('🌓 Light / Dark', () => { root.dataset.theme = localStorage.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; change({}); }),
     el('small', 'muted', 'Color'), swatches,
     el('div', 'row', el('span', 'grow', 'My own colors'), ...colors),
+    el('small', 'muted', 'My messages'), mine,
+    el('div', 'row', el('span', 'grow', 'Another color for my messages'), mineOwn),
     el('small', 'muted', 'Chat background'), backgrounds,
     el('div', 'row', el('span', 'grow', 'Another color'), own),
     range('Text size', 'size', 12, 19),
@@ -77,4 +103,5 @@ function drawThemes() {
     check('Animations', 'motion'), check('Header train', 'train'));
 }
 $('theme').onclick = () => { $('themes').hidden = !$('themes').hidden; drawThemes(); };
-applyLook();
+loadLook();
+start().then(signInResult);

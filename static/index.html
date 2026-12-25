@@ -15,9 +15,13 @@
 <form id="signin" class="card" hidden>
   <img src="/static/logo.svg" alt="" width="64" height="64" class="signlogo">
   <h1>WebRailway</h1>
-  <p class="muted">Sign in to your dashboard</p>
+  <div class="authtabs" role="tablist"><button type="button" data-auth="signin" class="on">Sign in</button><button type="button" data-auth="signup">Sign up</button></div>
+  <input id="username" placeholder="Username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
   <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
-  <button class="primary">Sign in</button>
+  <input id="password2" type="password" placeholder="Repeat the password" autocomplete="new-password" hidden>
+  <label id="oldbox" class="modelline" hidden>Old site password (optional): brings your earlier chats and accounts into this user<input id="oldpassword" type="password" autocomplete="off"></label>
+  <small id="autherror" class="bad" role="alert" hidden></small>
+  <button id="authgo" class="primary">Sign in</button>
 </form>
 
 <div id="app" hidden>
@@ -29,8 +33,7 @@
     </div>
     <div class="brand"><img src="/static/logo.svg" alt="" width="34" height="34"><b>WebRailway</b></div>
     <div class="side end">
-      <button id="theme" type="button" class="tab"><i aria-hidden="true">🎨</i><span>Theme</span></button>
-      <button id="signout" type="button" class="tab"><i aria-hidden="true">🚪</i><span>Sign out</span></button>
+      <button id="userbutton" type="button" class="userbutton" aria-haspopup="menu" aria-expanded="false" title="Your account"><span class="avatar" id="userletter"></span><span id="username-label" dir="auto"></span><span aria-hidden="true">▾</span></button>
     </div>
     <div class="rail" aria-hidden="true"><svg class="train" viewBox="0 0 260 46"><defs><linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent)"/><stop offset="1" style="stop-color:var(--accent2)"/></linearGradient><linearGradient id="boiler" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b747c"/><stop offset=".3" stop-color="#3b4247"/><stop offset="1" stop-color="#15181a"/></linearGradient><linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3b8"/><stop offset="1" stop-color="#f0a93a"/></linearGradient><linearGradient id="beam"><stop offset="0" stop-color="#fff6c2" stop-opacity=".7"/><stop offset="1" stop-color="#fff6c2" stop-opacity="0"/></linearGradient></defs><g class="bob"><rect x="2" y="17" width="64" height="21" rx="3" fill="url(#body)"/><rect x="1" y="15" width="66" height="4" rx="2" fill="#3a4248"/><rect x="8" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="19" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="30" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="41" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="52" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="2" y="32" width="64" height="1.6" fill="#f4d58d"/><rect x="66" y="33" width="6" height="2.4" fill="#59636b"/><g class="wheel"><circle cx="11" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M7 41h8M11 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="11" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="21" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M17 41h8M21 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="21" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="47" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M43 41h8M47 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="47" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="57" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M53 41h8M57 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="57" cy="41" r="1.3" fill="#e8edf0"/></g><rect x="72" y="17" width="64" height="21" rx="3" fill="url(#body)"/><rect x="71" y="15" width="66" height="4" rx="2" fill="#3a4248"/><rect x="78" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="89" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="100" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="111" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="122" y="21" width="8" height="8" rx="1.5" fill="url(#glass)"/><rect x="72" y="32" width="64" height="1.6" fill="#f4d58d"/><rect x="136" y="33" width="6" height="2.4" fill="#59636b"/><g class="wheel"><circle cx="81" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M77 41h8M81 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="81" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="91" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M87 41h8M91 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="91" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="117" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M113 41h8M117 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="117" cy="41" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="127" cy="41" r="4" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M123 41h8M127 37v8" stroke="#aab4bc" stroke-width=".9"/><circle cx="127" cy="41" r="1.3" fill="#e8edf0"/></g><rect x="140" y="13" width="26" height="25" rx="2" fill="url(#body)"/><rect x="137" y="10" width="32" height="5" rx="2" fill="#2b3136"/><rect x="144" y="18" width="8" height="9" rx="1" fill="url(#glass)"/><rect x="155" y="18" width="8" height="9" rx="1" fill="url(#glass)"/><rect x="166" y="21" width="46" height="15" rx="7" fill="url(#boiler)"/><path d="M178 21v15M192 21v15M204 21v15" stroke="#d9b25f" stroke-width="1.3"/><path d="M196 21v-8h-3v-4h13v4h-3v8z" fill="#1d2226"/><path d="M178 21q6-9 12 0z" fill="#d9b25f"/><rect x="140" y="35" width="76" height="3.5" fill="#22272b"/><path d="M213 34l15 10h-15z" fill="#b3342f"/><circle cx="212" cy="26" r="3.2" fill="#fff6c2"/><path class="beam" d="M215 25l44-9v22l-44-11z" fill="url(#beam)"/><g class="wheel"><circle cx="151" cy="38" r="7" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M144 38h14M151 31v14" stroke="#aab4bc" stroke-width=".9"/><circle cx="151" cy="38" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="172" cy="38" r="7" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M165 38h14M172 31v14" stroke="#aab4bc" stroke-width=".9"/><circle cx="172" cy="38" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="192" cy="40" r="5" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M187 40h10M192 35v10" stroke="#aab4bc" stroke-width=".9"/><circle cx="192" cy="40" r="1.3" fill="#e8edf0"/></g><g class="wheel"><circle cx="207" cy="40" r="5" fill="#171a1d" stroke="#aab4bc" stroke-width="1.4"/><path d="M202 40h10M207 35v10" stroke="#aab4bc" stroke-width=".9"/><circle cx="207" cy="40" r="1.3" fill="#e8edf0"/></g><g class="rod"><path d="M151 38h21" stroke="#cfd6db" stroke-width="2.2" stroke-linecap="round"/></g></g><circle class="smoke" style="animation-delay:-0.00s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-0.35s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-0.70s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-1.05s" cx="199" cy="8" r="4"/><circle class="smoke" style="animation-delay:-1.40s" cx="199" cy="8" r="4"/></svg></div>
   </nav>
@@ -40,7 +43,6 @@
       <button id="new" class="primary">➕ New chat</button>
       <input id="find" type="search" placeholder="Search all chats" dir="auto">
       <div id="chats" class="list grow"></div>
-      <div class="sidefoot"><button id="exportall" type="button">📦 Export all</button><button id="notify" type="button">🔔 Notifications</button></div>
     </aside>
     <div class="thread">
       <header>
@@ -62,7 +64,7 @@
             <button id="attach" type="button" class="round" title="Attach images and text files" aria-label="Attach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <textarea id="text" rows="1" dir="auto" placeholder="Message the Railway Agent"></textarea>
             <button id="stop" type="button" class="round stop" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
-            <button id="send" type="button" class="round send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l-2-8 19 8-19 8 2-8zm0 0h8"/></svg></button>
+            <button id="send" type="button" class="round send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
           </div>
         </div>
         <small id="hint" class="muted">Enter to send, Shift+Enter for a new line</small>
@@ -91,7 +93,7 @@
             <button id="aimodelchip" type="button" class="round" title="Choose AI and model" aria-label="Choose AI">✨</button>
             <textarea id="aitext" rows="1" dir="auto" placeholder="Ask anything"></textarea>
             <button id="aistop" type="button" class="round stop" title="Stop" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
-            <button id="aisend" type="button" class="round send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l-2-8 19 8-19 8 2-8zm0 0h8"/></svg></button>
+            <button id="aisend" type="button" class="round send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
           </div>
         </div>
       </div>
@@ -132,7 +134,6 @@
         </details>
       </form>
       <p class="muted">When an account reaches a limit, the chat continues on another account that has "Auto switch" on. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
-      <div id="costs"></div>
       <div id="totals" class="summary"></div>
       <div id="accounts" class="grid"></div>
     </div>
@@ -156,6 +157,19 @@
 </div>
 <div id="themes" class="drawer" hidden></div>
 <div id="chatmenu" role="menu" hidden></div>
+<div id="usermenu" hidden>
+  <div class="userhead"><span class="avatar" id="userletter2"></span><div class="grow"><b id="username2" dir="auto"></b><small id="usersince" class="muted"></small></div></div>
+  <div class="usercounts"><a href="#accounts"><b id="count-accounts">0</b><small>Accounts</small></a><a href="#chat"><b id="count-chats">0</b><small>Chats</small></a><a href="#ais"><b id="count-ai">0</b><small>AI chats</small></a></div>
+  <a href="#accounts">👥 Railway accounts</a>
+  <button id="theme" type="button">🎨 Theme and settings</button>
+  <button id="notify" type="button">🔔 Notifications</button>
+  <button id="exportall" type="button">📦 Export all chats</button>
+  <button id="passwordtoggle" type="button">🔑 Change password</button>
+  <form id="passwordform" hidden><input id="oldpass" type="password" placeholder="Current password" autocomplete="current-password" required><input id="newpass" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required><button class="primary">Save</button></form>
+  <button id="claimtoggle" type="button" hidden>📥 Import old site data</button>
+  <form id="claimform" hidden><input id="claimpass" type="password" placeholder="Old site password" autocomplete="off" required><button class="primary">Import</button></form>
+  <button id="signout" type="button" class="danger">🚪 Sign out</button>
+</div>
 </div>
 
 <div id="note" hidden dir="auto"></div>
