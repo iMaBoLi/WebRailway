@@ -9,6 +9,7 @@ import ai
 import ai_api  # noqa: F401  (registers its routes on api.routes)
 import api
 import railway_login
+import users
 from store import Store
 
 
@@ -19,7 +20,9 @@ def create_app():
         app["db"].set("CODER", {})  # free AIs no longer touch GitHub: forget the saved token
     if app["db"].get("AI_KEYS", {}).get("github"):
         ai.set_keys(app["db"], "github", [])
+    users.prepare(app["db"])
     railway_login.use(app["db"])
+    app["oauth_users"] = {}
     app["signin_lock"] = asyncio.Lock()
     app.add_routes(api.routes)
     app.router.add_static("/static/", api.STATIC)

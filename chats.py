@@ -29,7 +29,8 @@ def add_log(db, cid, role, text, meta=None):
 
 def new_chat(db, title, pid, model):
     rows = chats(db)
-    cid = max((c["id"] for c in rows), default=0) + 1
+    cid = max([db.get("AI_LAST_ID", 0)] + [c["id"] for c in rows]) + 1
+    db.set("AI_LAST_ID", cid)
     db.set("AI_CHATS", rows + [{"id": cid, "title": title, "pid": pid, "model": model}])
     db.set(f"AI_LOG_{cid}", [])
     return cid

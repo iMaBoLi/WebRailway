@@ -4,6 +4,7 @@ Railway Agent chat in the browser.
 
 ## Features
 
+- Sign up and sign in: every user has their own Railway accounts, chats, AI keys, theme and settings.
 - Add an account with "Sign in with Railway" (email and code on Railway's own page, no token to copy), or paste a token.
 - Accounts dashboard: several accounts, remaining credits and agent usage, used in the order they were added, auto switch on limits.
 - At a limit the next account continues the unfinished work instead of starting it again.
@@ -12,7 +13,7 @@ Railway Agent chat in the browser.
 - Attach images (up to 4) and text files to a message.
 - Live activity while the agent works: steps, running tools, task list, timeline.
 - Model and reasoning effort picker, Saver / Balanced / Full presets, handoff size levels.
-- Cost of every request, live while it runs, per chat, model and account.
+- Cost of every request, live while it runs and per chat.
 - A separate AIs page for free and key-based providers: own chats per AI, several keys with automatic switching,
   limits and usage in their own panel. Chats keep their history when the model changes. No GitHub access.
 - Color themes.
@@ -22,7 +23,7 @@ Railway Agent chat in the browser.
 
 | Variable | Required | Description |
 |---|---|---|
-| `WEB_PASSWORD` | Yes | Password of the site |
+| `WEB_PASSWORD` | No | Password of the old single-user site; needed once to import its chats and accounts into a user |
 | `DATABASE_URL` | Production | PostgreSQL URL; without it a local SQLite file is used |
 | `PORT` | No | Default 8080 |
 

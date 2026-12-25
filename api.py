@@ -1,4 +1,4 @@
-"""HTTP API: sign in, conversations and accounts."""
+"""HTTP API: users, conversations and accounts."""
 import asyncio
 import hashlib
 import hmac
@@ -15,10 +15,10 @@ import agent
 import railway
 import railway_login
 import render
+import users
 from railway import RailwayError, gql, why
 
 log = logging.getLogger("webrailway")
-PASSWORD = os.getenv("WEB_PASSWORD", "")
 STATIC = Path(__file__).with_name("static")
 COOKIE = "rw_session"
 NAME_RULE = r"[A-Za-z][A-Za-z0-9_-]{0,31}"  # names made from the email
@@ -36,8 +36,7 @@ def done(note="", **extra):
     return web.json_response({"note": note, **extra})
 
 
-def _signature():
-    return hmac.new(PASSWORD.encode(), b"railway-web-session", hashlib.sha256).hexdigest()
+PUBLIC = ("/api/signin", "/api/signup", "/api/auth-info", "/api/signout")
 
 
 @web.middleware
@@ -46,10 +45,12 @@ async def guard(request, handler):
         # A custom header cannot be sent cross-site without a CORS preflight.
         if request.method != "GET" and request.headers.get("X-Requested-With") != "railway-web":
             return fail("Bad request", 403)
-        if request.path != "/api/signin":
-            cookie = request.cookies.get(COOKIE, "")
-            if not PASSWORD or not hmac.compare_digest(cookie.encode(), _signature().encode()):
+        if request.path not in PUBLIC:
+            base = request.app["db"]
+            user = users.from_session(base, request.cookies.get(COOKIE, ""))
+            if not user:
                 return fail("Sign in first", 401)
+            request["user"], request["db"] = user, users.UserStore(base, user["id"])
     try:
         response = await handler(request)
         if not request.path.startswith("/api/"):
@@ -73,7 +74,8 @@ async def body(request):
 
 
 def db_of(request):
-    return request.app["db"]
+    """The signed-in user's own data."""
+    return request["db"]
 
 
 def _page():
@@ -95,20 +97,59 @@ async def health(request):
     return web.Response(text="ok")
 
 
+# ---------------------------------------------------------------- site users
+
+PREF_KEYS = ("theme", "accent", "look", "folded", "progress", "pin", "aiPid", "aiModel")
+
+
+def _secure(request):
+    return request.headers.get("X-Forwarded-Proto", request.scheme).startswith("https")
+
+
+def _signed_in(request, user, note=""):
+    response = done(note)
+    response.set_cookie(COOKIE, users.session(request.app["db"], user), max_age=users.SESSION_SECONDS,
+                        httponly=True, samesite="Strict", secure=_secure(request))
+    return response
+
+
+async def _denied(message):
+    await asyncio.sleep(1)  # slows down password guessing; the caller holds the lock
+    return fail(message, 401)
+
+
+@routes.get("/api/auth-info")
+async def auth_info(request):
+    return web.json_response({"legacy": users.has_legacy(request.app["db"])})
+
+
+@routes.post("/api/signup")
+async def signup(request):
+    db, data = request.app["db"], await body(request)
+    name, password = str(data.get("username", "")).strip(), str(data.get("password", ""))[:200]
+    old = str(data.get("old") or "")
+    async with request.app["signin_lock"]:
+        if old and not (users.has_legacy(db) and hmac.compare_digest(old.encode(),
+                                                                     os.getenv("WEB_PASSWORD", "").encode())):
+            return await _denied("Wrong old site password")
+        try:
+            user = await users.create(db, name, password)
+        except ValueError as exc:
+            return fail(str(exc))
+        if old:
+            users.claim_legacy(db, user["id"], old)
+    return _signed_in(request, user)
+
+
 @routes.post("/api/signin")
 async def signin(request):
-    if not PASSWORD:
-        return fail("WEB_PASSWORD is not set on the server", 503)
-    given = str((await body(request)).get("password", ""))
-    async with request.app["signin_lock"]:  # slows down password guessing
-        if not hmac.compare_digest(given.encode(), PASSWORD.encode()):
-            await asyncio.sleep(1)
-            return fail("Wrong password", 401)
-    response = done()
-    secure = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
-    response.set_cookie(COOKIE, _signature(), max_age=30 * 86400, httponly=True,
-                        samesite="Strict", secure=secure)
-    return response
+    data = await body(request)
+    name, password = str(data.get("username", "")).strip(), str(data.get("password", ""))[:200]
+    async with request.app["signin_lock"]:
+        user = await users.check(request.app["db"], name, password)
+        if not user:
+            return await _denied("Wrong username or password")
+    return _signed_in(request, user)
 
 
 @routes.post("/api/signout")
@@ -116,6 +157,51 @@ async def signout(request):
     response = done()
     response.del_cookie(COOKIE)
     return response
+
+
+@routes.get("/api/me")
+async def me(request):
+    db, user = db_of(request), request["user"]
+    return web.json_response({
+        "username": user["name"], "created": user["created"], "prefs": db.get("PREFS", {}),
+        "legacy": users.has_legacy(request.app["db"]),
+        "counts": {"accounts": len(agent.accounts(db)), "chats": len(agent.chats(db)),
+                   "ai": len(db.get("AI_CHATS", []))}})
+
+
+@routes.post("/api/prefs")
+async def save_prefs(request):
+    data = await body(request)
+    db_of(request).set("PREFS", {k: data[k][:2000] for k in PREF_KEYS if isinstance(data.get(k), str)})
+    return done()
+
+
+@routes.post("/api/password")
+async def change_password(request):
+    db, data = request.app["db"], await body(request)
+    async with request.app["signin_lock"]:
+        if not await users.check(db, request["user"]["name"], str(data.get("old", ""))[:200]):
+            await asyncio.sleep(1)
+            return fail("The current password is wrong")
+        try:
+            await users.set_password(db, request["user"]["id"], str(data.get("new", ""))[:200])
+        except ValueError as exc:
+            return fail(str(exc))
+    return _signed_in(request, users.find(db, request["user"]["id"]), "Password changed.")
+
+
+@routes.post("/api/claim")
+async def claim(request):
+    data = await body(request)
+    async with request.app["signin_lock"]:
+        try:
+            users.claim_legacy(request.app["db"], request["user"]["id"], str(data.get("old", "")))
+        except PermissionError as exc:
+            await asyncio.sleep(1)
+            return fail(str(exc))
+        except ValueError as exc:
+            return fail(str(exc))
+    return done("Imported.")
 
 
 # ---------------------------------------------------------------- conversations
@@ -334,24 +420,6 @@ async def change_settings(request):
     return done(settings=agent.save_settings(db, await body(request)))
 
 
-@routes.get("/api/costs")
-async def costs(request):
-    rows = db_of(request).get("RAILWAY_COSTS", [])
-    known = [r for r in rows if r.get("cents")]
-
-    def group(key):
-        found = {}
-        for row in known:
-            item = found.setdefault(row[key], {"name": row[key], "requests": 0, "cents": 0})
-            item["requests"] += 1
-            item["cents"] += row["cents"]
-        return sorted(found.values(), key=lambda item: -item["cents"])
-
-    return web.json_response({"total": sum(r["cents"] for r in known), "measured": len(known),
-                              "requests": len(rows), "models": group("model"), "accounts": group("account"),
-                              "recent": rows[-12:][::-1]})
-
-
 # ---------------------------------------------------------------- accounts dashboard
 
 @routes.get("/api/accounts")
@@ -431,6 +499,7 @@ async def oauth_start(request):
         url, state = await railway_login.start(_origin(request) + "/oauth/callback")
     except Exception as exc:
         return fail(f"Could not start the Railway sign-in: {why(exc)}")
+    request.app["oauth_users"][state] = request["user"]["id"]
     response = done(url=url)
     # Lax: it has to come back on the redirect from railway.com.
     response.set_cookie(OAUTH_COOKIE, state, max_age=railway_login.PENDING_SECONDS, httponly=True,
@@ -451,14 +520,17 @@ async def oauth_callback(request):
         return back(signin_error="This sign-in expired. Start it again.")
     if request.query.get("error"):
         return back(signin_error="Sign-in was cancelled on Railway.")
-    db = db_of(request)
+    uid = request.app["oauth_users"].pop(state, None)
+    if not uid:
+        return back(signin_error="This sign-in expired. Start it again.")
+    db = users.UserStore(request.app["db"], uid)
     try:
         tokens, client = await railway_login.finish(state, request.query.get("code", ""))
         access = tokens["access_token"]
         me = (await gql(access, railway.ME))["me"]
         if not (await gql(access, railway.WORKSPACES))["me"]["workspaces"]:
             return back(signin_error="No workspace was shared. Sign in again and select your workspace.")
-        handle = railway_login.PREFIX + me["id"]
+        handle = f"{railway_login.PREFIX}{uid}:{me['id']}"
         railway_login.save(handle, tokens, client)
         name = _save_account(db, handle, me)
     except Exception as exc:

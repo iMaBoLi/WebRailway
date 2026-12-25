@@ -117,11 +117,16 @@ async def ai_ask(request):
 
 @routes.post("/api/ai-stop")
 async def ai_stop(request):
-    chats.stop((await body(request)).get("chat"))
+    db, cid = db_of(request), (await body(request)).get("chat")
+    if _chat(db, cid):
+        chats.stop(cid)
     return done()
 
 
 @routes.post("/api/ai-delete")
 async def ai_delete(request):
-    chats.delete_chat(db_of(request), (await body(request)).get("chat"))
+    db, cid = db_of(request), (await body(request)).get("chat")
+    if not _chat(db, cid):
+        return fail("No such conversation", 404)
+    chats.delete_chat(db, cid)
     return done("Deleted.")
