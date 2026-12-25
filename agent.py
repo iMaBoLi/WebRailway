@@ -538,7 +538,7 @@ async def _dispatch(account, db, cid, prompt, quoted, images=()):
             if chat["session_id"]:
                 data["sessionId"] = chat["session_id"]
             else:
-                data["dashboardHandoff"] = True  # code changes get their own run on the dashboard
+                data["dashboardHandoff"] = not chat.get("planning")  # code changes get their own run on the dashboard
                 context = context_rows if len(context_rows) > 1 else []
             if quoted:
                 context = context + [{"type": "message", "text": quoted}]
@@ -731,7 +731,7 @@ async def _resume_on_limit(db, cid, work):
                         images=request.get("images") or ())
 
 
-def ask(db, cid, prompt, context=None, texts=(), images=()):
+def ask(db, cid, prompt, context=None, texts=(), images=(), github=None):
     """texts are (name, content) files sent inside the prompt, images go as attachments."""
     chat = chat_of(db, cid)
     if not chat["title"]:
@@ -741,6 +741,10 @@ def ask(db, cid, prompt, context=None, texts=(), images=()):
     add_log(db, cid, "user", quoted + prompt + "".join(f"\n📎 {name}" for name in names))
     for name, content in texts:
         prompt += f"\n\nAttached file {name}:\n```\n{content}\n```"
+    if github and github["railway"] and github["repo"]:
+        branch = f"branch {github['branch']}" if github["branch"] else "the default branch"
+        prompt += (f"\n\n(For code changes: work on the GitHub repository {github['repo']}, commit and push "
+                   f"to {branch}.)")
     db.set(f"RAILWAY_REQUEST_{cid}", {"prompt": quoted + prompt, "images": list(images)} if names else None)
 
     async def work():
@@ -776,6 +780,10 @@ def decide(db, cid, allow):
 async def stop(db, cid):
     chat = chat_of(db, cid)
     account = accounts(db).get((chat or {}).get("account"))
+    if (LIVE.get(cid) or {}).get("free"):  # runs here, not on Railway
+        _TASKS[cid].cancel()
+        add_log(db, cid, "system", "Stopped. Changes that were not pushed are dropped.")
+        return
     if not account or not chat.get("task_id"):
         raise RailwayError("Nothing to stop")
     await gql(account["token"], CANCEL, {"taskId": chat["task_id"]})

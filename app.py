@@ -5,6 +5,7 @@ import os
 
 from aiohttp import web
 
+import ai_api  # noqa: F401  (registers its routes on api.routes)
 import api
 from store import Store
 

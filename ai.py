@@ -1,0 +1,241 @@
+"""Free and key-based AI providers with an OpenAI-compatible API: key pools and failover."""
+import asyncio
+import json
+import re
+import time
+import uuid
+
+import aiohttp
+
+from railway import why
+
+
+def _p(pid, name, base, model="", keyless=False, limit="Depends on your plan there", url="", chat=None):
+    return {"id": pid, "name": name, "base": base, "model": model, "keyless": keyless, "limit": limit,
+            "url": url, "chat": chat}
+
+
+PROVIDERS = [
+    _p("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/free",
+       limit="Free models: 20 requests/min, 50/day (1000/day after buying $10 of credit)",
+       url="https://openrouter.ai/keys"),
+    _p("groq", "Groq", "https://api.groq.com/openai/v1", url="https://console.groq.com/keys"),
+    _p("cerebras", "Cerebras", "https://api.cerebras.ai/v1", url="https://cloud.cerebras.ai"),
+    _p("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
+       limit="Per project and model; daily quota resets at midnight Pacific time",
+       url="https://aistudio.google.com/apikey"),
+    _p("mistral", "Mistral", "https://api.mistral.ai/v1", url="https://console.mistral.ai/api-keys"),
+    _p("github", "GitHub Models", "https://models.github.ai/inference", "openai/gpt-4.1",
+       url="https://github.com/settings/tokens"),
+    _p("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", url="https://build.nvidia.com"),
+    _p("sambanova", "SambaNova", "https://api.sambanova.ai/v1", url="https://cloud.sambanova.ai"),
+    _p("cohere", "Cohere", "https://api.cohere.ai/compatibility/v1", url="https://dashboard.cohere.com/api-keys"),
+    _p("huggingface", "Hugging Face", "https://router.huggingface.co/v1",
+       url="https://huggingface.co/settings/tokens"),
+    _p("together", "Together AI", "https://api.together.xyz/v1", url="https://api.together.ai"),
+    _p("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", limit="Paid",
+       url="https://platform.deepseek.com/api_keys"),
+    _p("openai", "OpenAI", "https://api.openai.com/v1", limit="Paid", url="https://platform.openai.com/api-keys"),
+    _p("anthropic", "Anthropic", "https://api.anthropic.com/v1", limit="Paid",
+       url="https://console.anthropic.com/settings/keys"),
+    _p("xai", "xAI", "https://api.x.ai/v1", limit="Paid", url="https://console.x.ai"),
+    _p("kilo", "Kilo (no key)", "https://api.kilo.ai/api/gateway", "kilo-auto/free", True,
+       "Free models without a key; limit per IP not stated here", "https://kilo.ai"),
+    _p("llm7", "LLM7 (no key)", "https://api.llm7.io/v1", "gpt-oss:20b", True,
+       "Anonymous use; limit per IP not stated here", "https://llm7.io"),
+    _p("pollinations", "Pollinations (no key)", "https://text.pollinations.ai", "openai-fast", True,
+       "Anonymous use; limit per IP not stated here", "https://pollinations.ai",
+       chat="https://text.pollinations.ai/openai"),
+    _p("ovh", "OVHcloud (no key)", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "gpt-oss-120b", True,
+       "Anonymous: 2 requests/min per IP and model",
+       "https://www.ovhcloud.com/en/public-cloud/ai-endpoints/"),
+]
+PREFERRED = ("coder", "gpt-oss-120b", "llama-3.3-70b", "deepseek", "qwen", "gpt-4.1", "sonnet", "flash",
+             "large")
+NOT_CHAT = re.compile(r"embed|guard|whisper|tts|rerank|image|audio|vision|moderation|ocr", re.I)
+
+
+class AIError(Exception):
+    pass
+
+
+def providers(db):
+    custom = [_p(c["id"], c["name"], c["base"], url=c["base"], limit="Your own provider")
+              for c in db.get("AI_CUSTOM", [])]
+    return custom + PROVIDERS
+
+
+def config(db, pid):
+    return {"enabled": True, "model": "", **db.get("AI_CONFIG", {}).get(pid, {})}
+
+
+def set_config(db, pid, **fields):
+    rows = db.get("AI_CONFIG", {})
+    rows[pid] = {**rows.get(pid, {}), **fields}
+    db.set("AI_CONFIG", rows)
+
+
+def keys(db, pid):
+    return db.get("AI_KEYS", {}).get(pid, [])
+
+
+def set_keys(db, pid, rows):
+    found = db.get("AI_KEYS", {})
+    found[pid] = rows
+    db.set("AI_KEYS", found)
+
+
+def add_keys(db, pid, text):
+    rows = keys(db, pid)
+    known = {row["key"] for row in rows}
+    new = [key for key in dict.fromkeys(text.split()) if key not in known]
+    set_keys(db, pid, rows + [{"id": uuid.uuid4().hex[:8], "key": key, "blocked_until": 0, "error": ""}
+                              for key in new])
+    return len(new)
+
+
+def _state(db):
+    return db.get("AI_STATE", {})
+
+
+def _update_state(db, slot, **fields):
+    rows = _state(db)
+    rows[slot] = {**rows.get(slot, {}), **fields}
+    db.set("AI_STATE", rows)
+
+
+def blocked(db, provider, key):
+    """(time until which this key of the provider is paused, last error)."""
+    row = key if key else _state(db).get(provider["id"], {})
+    return row.get("blocked_until", 0), row.get("error", "")
+
+
+def block(db, provider, key, seconds, error):
+    until = time.time() + seconds
+    if key:
+        set_keys(db, provider["id"], [{**row, "blocked_until": until, "error": error[:300]}
+                                      if row["id"] == key["id"] else row for row in keys(db, provider["id"])])
+    else:
+        _update_state(db, provider["id"], blocked_until=until, error=error[:300])
+
+
+def unblock(db, pid):
+    _update_state(db, pid, blocked_until=0, error="")
+    set_keys(db, pid, [{**row, "blocked_until": 0, "error": ""} for row in keys(db, pid)])
+
+
+def slots(db, pin=None):
+    """Every (provider, key) that may be used, in the order to try them."""
+    rows = providers(db)
+    rows.sort(key=lambda p: (p["id"] != pin, p["keyless"]))  # pinned, then with keys, then keyless
+    for provider in rows:
+        if not config(db, provider["id"])["enabled"]:
+            continue
+        for key in ([None] if provider["keyless"] else keys(db, provider["id"])):
+            yield provider, key
+
+
+def _session(key, seconds):
+    headers = {"User-Agent": "WebRailway"}
+    if key:
+        headers["Authorization"] = f"Bearer {key['key']}"
+    return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=seconds), headers=headers)
+
+
+async def list_models(db, provider):
+    key = next(iter(keys(db, provider["id"])), None)
+    url = provider["base"] + ("/models" if provider["id"] != "github" else "/../catalog/models")
+    async with _session(key, 30) as session:
+        async with session.get(url) as response:
+            data = await response.json(content_type=None)
+    rows = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
+    names = [str(row.get("id") or row.get("name")).removeprefix("models/") for row in rows
+             if isinstance(row, dict)]
+    return [name for name in names if not NOT_CHAT.search(name)]
+
+
+async def model_of(db, provider):
+    chosen = config(db, provider["id"])["model"] or provider["model"]
+    if chosen:
+        return chosen
+    names = await list_models(db, provider)
+    if not names:
+        raise AIError("No model found; set one on the AIs page")
+    found = next((name for want in PREFERRED for name in names if want in name.lower()), names[0])
+    set_config(db, provider["id"], model=found)
+    return found
+
+
+def _pause(status, text, retry_after):
+    """How long to leave a key alone after a failure."""
+    if status in (401, 403):
+        return 24 * 3600
+    if status == 402 or re.search(r"per day|daily|quota|insufficient|credit", text, re.I):
+        return 6 * 3600
+    if status == 429:
+        return int(retry_after) if str(retry_after or "").isdigit() else 65
+    return 60 if status >= 500 or status == 0 else 600
+
+
+def _count(db, provider, usage, headers):
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    old = _state(db).get(provider["id"], {})
+    if old.get("day") != day:
+        old = {}
+    left = {name.lower().removeprefix("x-ratelimit-remaining").strip("-") or "requests": value
+            for name, value in headers.items() if name.lower().startswith("x-ratelimit-remaining")}
+    _update_state(db, provider["id"], day=day, requests=old.get("requests", 0) + 1,
+                  tokens=old.get("tokens", 0) + int((usage or {}).get("total_tokens") or 0),
+                  remaining=left, blocked_until=0, error="")
+
+
+async def _ask(db, provider, key, model, messages):
+    url = provider["chat"] or provider["base"] + "/chat/completions"
+    try:
+        async with _session(key, 180) as session:
+            async with session.post(url, json={"model": model, "messages": messages}) as response:
+                body = await response.text()
+                status, headers = response.status, response.headers
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        raise AIError(why(exc)) from exc
+    try:
+        data = json.loads(body)
+        text = data["choices"][0]["message"]["content"] if status < 400 else None
+    except (ValueError, LookupError, TypeError):
+        data, text = {}, None
+    if not text:
+        error = AIError(f"HTTP {status}: {body[:300]}")
+        error.pause = _pause(status, body, headers.get("Retry-After"))
+        raise error
+    _count(db, provider, data.get("usage"), headers)
+    return text
+
+
+async def complete(db, messages, pin=None, note=lambda text, kind="info": None):
+    """An answer from the first provider that works. Returns (text, provider, model).
+
+    A key that fails is paused and the next one takes over with the same messages.
+    """
+    for attempt in range(2):
+        soonest = None
+        for provider, key in slots(db, pin):
+            until, _ = blocked(db, provider, key)
+            if until > time.time():
+                soonest = min(soonest or until, until)
+                continue
+            label = provider["name"] + (f" (key …{key['key'][-4:]})" if key else "")
+            try:
+                model = await model_of(db, provider)
+                note(f"Asking {label} · {model}")
+                return await _ask(db, provider, key, model, messages), provider, model
+            except Exception as exc:
+                pause = getattr(exc, "pause", 60)
+                block(db, provider, key, pause, why(exc))
+                soonest = min(soonest or time.time() + pause, time.time() + pause)
+                note(f"{label} failed, moving on: {why(exc)[:160]}", "warn")
+        wait = (soonest or 0) - time.time()
+        if attempt or not 0 < wait <= 90:
+            break
+        note(f"Every provider is busy, waiting {int(wait) + 1}s", "warn")
+        await asyncio.sleep(wait + 1)
+    raise AIError("No AI provider is available now. See the AIs page.")
