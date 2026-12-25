@@ -149,13 +149,14 @@ async def state(request):
             "project": chat["project"], "env": chat["env"], "pending": bool(chat["pending"]),
             "has_task": bool(chat["task_id"]), "live": agent.LIVE.get(cid),
             "messages": [{"role": r["role"], "ts": r["ts"], "text": r["text"],
-                          "html": render.markup(r["text"])} for r in agent.history(db, cid)]}
+                          "html": render.markup(r["text"]), "meta": r.get("meta")} for r in agent.history(db, cid)]}
     return web.json_response({
         "chats": [{"id": c["id"], "title": c["title"], "account": c["account"], "busy": c["id"] in agent.LIVE}
                   for c in agent.chats(db)],
         "accounts": [{"name": name, "limited": a.get("blocked_until", 0) > time.time()}
                      for name, a in agent.accounts(db).items()],
         "current": current,
+        "settings": agent.settings(db),
     })
 
 
@@ -198,7 +199,7 @@ async def ask(request):
     if pin and pin not in rows:
         return fail("No such account")
     chat = _idle(db, data["chat"]) if data.get("chat") else agent.new_chat(db)
-    agent.set_chat(db, chat["id"], pin=pin)
+    agent.set_chat(db, chat["id"], pin=pin, prefs=agent.save_settings(db, data.get("settings")))
     agent.ask(db, chat["id"], prompt, context, texts, images)
     return done(chat=chat["id"])
 
@@ -298,6 +299,54 @@ async def export(request):
                       for r in rows]
         return _download("conversation.md", "\n\n".join(parts) + "\n", "text/markdown")
     return _download(f"railway-chat-{int(time.time())}.html", render.page("WebRailway", pairs), "text/html")
+
+
+# ---------------------------------------------------------------- models and cost
+
+@routes.get("/api/models")
+async def models(request):
+    """The models of the account a new request would use. Never creates a project."""
+    db = db_of(request)
+    rows = agent.accounts(db)
+    name = request.query.get("account") or agent.pick(db, {}) or next(iter(rows), None)
+    empty = {"models": [], "defaultModel": "", "defaultReasoningEffort": "", "error": ""}
+    if name not in rows:
+        return web.json_response(empty)
+    account = rows[name]
+    try:
+        target = (account.get("project_id"), account.get("env_id"))
+        if not all(target):
+            found = await railway.projects(account["token"])
+            if not found:
+                return web.json_response({**empty, "error": "Models appear after the first message."})
+            target = (found[0]["id"], found[0]["envs"][0]["id"])
+        return web.json_response({**empty, **await railway.models(account["token"], *target)})
+    except Exception as exc:
+        return web.json_response({**empty, "error": why(exc)})
+
+
+@routes.post("/api/settings")
+async def change_settings(request):
+    db = db_of(request)
+    return done(settings=agent.save_settings(db, await body(request)))
+
+
+@routes.get("/api/costs")
+async def costs(request):
+    rows = db_of(request).get("RAILWAY_COSTS", [])
+    known = [r for r in rows if r.get("cents")]
+
+    def group(key):
+        found = {}
+        for row in known:
+            item = found.setdefault(row[key], {"name": row[key], "requests": 0, "cents": 0})
+            item["requests"] += 1
+            item["cents"] += row["cents"]
+        return sorted(found.values(), key=lambda item: -item["cents"])
+
+    return web.json_response({"total": sum(r["cents"] for r in known), "measured": len(known),
+                              "requests": len(rows), "models": group("model"), "accounts": group("account"),
+                              "recent": rows[-12:][::-1]})
 
 
 # ---------------------------------------------------------------- accounts dashboard

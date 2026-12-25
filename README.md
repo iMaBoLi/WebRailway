@@ -10,6 +10,8 @@ Railway Agent chat in the browser.
 - Enter sends (on phones it adds a new line), Persian text is shown right to left, English interface, light and dark theme.
 - Attach images (up to 4) and text files to a message.
 - Live activity while the agent works: steps, running tools, task list, timeline.
+- Model and reasoning effort picker, Saver / Balanced / Full presets, handoff size levels.
+- Cost of every request, live while it runs, per chat, model and account.
 - Approvals, stop, check result, reply quoting, rename, delete, search, export.
 
 ## Variables

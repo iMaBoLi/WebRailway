@@ -73,6 +73,13 @@ function message(m) {
   const name = {user: 'You', agent: 'Railway Agent', system: 'System'}[role];
   const head = el('div', 'who', role === 'agent' ? el('span', 'avatar', 'R') : null,
     role === 'agent' ? el('b', '', name) : name, ' · ' + new Date(m.ts * 1000).toLocaleString());
+  const meta = m.meta && el('div', 'meta', ...[
+    el('span', 'cost', m.meta.cents ? '💰 ' + (m.meta.shared ? '≈ ' : '') + cost(m.meta.cents) : '💰 cost not reported'),
+    el('span', '', '🧠 ' + m.meta.model + (m.meta.effort ? ' · ' + m.meta.effort : '')),
+    el('span', '', '⏱ ' + duration(m.meta.seconds)),
+    m.meta.steps ? el('span', '', m.meta.steps + ' steps') : null,
+    el('span', '', m.meta.account)].filter(Boolean));
+  if (meta && m.meta.shared) meta.title = 'Other chats ran on this account at the same time, so their cost may be included.';
   head.append(btn('Reply', () => { setQuote(m.text); $('text').focus(); }, 'ghost'),
     btn('Copy', () => navigator.clipboard.writeText(m.text).then(() => note('Copied.')), 'ghost'));
   const bubble = auto('div', 'bubble');
@@ -82,7 +89,7 @@ function message(m) {
     pre.append(btn('Copy', () => navigator.clipboard.writeText(pre.querySelector('code').textContent)
       .then(() => note('Copied.')), 'copy'));
   });
-  return el('div', 'msg ' + role, ...(role === 'agent' ? [el('div', 'agentbox', head, bubble)] : [head, bubble]));
+  return el('div', 'msg ' + role, ...(role === 'agent' ? [el('div', 'agentbox', head, bubble, meta)] : [head, bubble, meta].filter(Boolean)));
 }
 
 async function drawFind() {
@@ -96,6 +103,7 @@ function drawChats() {
     chatButton(c, (c.busy ? 'Working… ' : '') + (c.account || ''))));
 }
 
+const cost = cents => '$' + (cents / 100).toFixed(2);
 const duration = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 const TODO_MARK = {completed: '✓', in_progress: '▸'};
 
@@ -110,7 +118,7 @@ function drawLive(live) {
   const clock = el('span', 'clock', duration(Date.now() / 1000 - live.started));
   clock.dataset.since = live.started;
   const head = el('summary', '', el('span', 'pulse'), el('b', '', live.phase),
-    el('span', 'muted', [live.account, live.where, live.steps ? live.steps + ' steps' : ''].filter(Boolean).join(' · ')),
+    el('span', 'muted', [live.cents ? '💰 ' + cost(live.cents) : '', live.account, live.where, live.steps ? live.steps + ' steps' : ''].filter(Boolean).join(' · ')),
     clock);
   const timeline = el('ol', 'timeline', ...live.events.map(e => el('li', e.kind,
     el('time', 'muted', new Date(e.ts * 1000).toLocaleTimeString()), auto('span', '', e.text))));
@@ -170,6 +178,9 @@ function draw() {
     $('log').scrollTop = $('log').scrollHeight;
   }
   drawTyping(!!(current && current.live));
+  const spent = messages.reduce((n, m) => n + (m.meta?.cents || 0), 0);
+  $('where').textContent += spent ? ' · this chat ' + cost(spent) : '';
+  syncSettings();
   const live = current && current.live;
   drawLive(live);
   $('approve').hidden = !(current && current.pending && !live);
@@ -285,7 +296,7 @@ async function send() {
   $('log').scrollTop = $('log').scrollHeight;
   $('text').value = '';
   grow();
-  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent});
+  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent, settings: prefs});
   sending = false;
   if (!data) { // give the draft back
     early.remove();
@@ -304,6 +315,81 @@ async function onChat(path, extra) {
   if (data) refresh();
   return data;
 }
+/* ---------------- model and cost settings ---------------- */
+
+let prefs = null, offer = null, offerKey = null;
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const rank = e => { const i = EFFORTS.indexOf(e); return i < 0 ? EFFORTS.length : i; };
+const currentModel = () => offer?.models.find(m => m.id === (prefs.model || offer.defaultModel));
+const efforts = () => [...(currentModel()?.reasoningEfforts || [])].sort((a, b) => rank(a) - rank(b));
+
+function syncSettings() {
+  if (!prefs) prefs = {...state.settings};
+  const key = $('account').value + '|' + state.accounts.map(a => a.name + a.limited).join();
+  if (key !== offerKey) loadModels(key);
+  else drawSettings();
+}
+async function loadModels(key) {
+  offerKey = key;
+  const data = await call('models?' + query({account: $('account').value}));
+  if (key !== offerKey) return;
+  offer = data || null;
+  if (!data) offerKey = null; // try again on the next poll
+  drawSettings();
+}
+function options(select, rows, value) {
+  const signature = JSON.stringify(rows);
+  if (select.dataset.rows !== signature) {
+    select.dataset.rows = signature;
+    select.replaceChildren(...rows.map(([id, label]) => new Option(label, id)));
+  }
+  select.value = value;
+}
+function drawSettings() {
+  const models = offer?.models || [];
+  const fallback = models.find(m => m.id === offer.defaultModel);
+  const rows = [['', '🧠 Default' + (fallback ? ' (' + fallback.displayName + ')' : ' model')],
+    ...models.map(m => [m.id, m.displayName + ' · ' + m.provider])];
+  if (prefs.model && !models.some(m => m.id === prefs.model)) rows.push([prefs.model, prefs.model]);
+  options($('model'), rows, prefs.model);
+  const levels = efforts();
+  options($('effort'), [['', '⚡ Default effort'], ...levels.map(e => [e, '⚡ ' + e])], levels.includes(prefs.effort) ? prefs.effort : '');
+  $('effort').disabled = !levels.length;
+  $('handoff').value = prefs.handoff;
+  $('concise').checked = prefs.concise;
+  $('saverhint').textContent = offer?.error || 'Changing the model in a running chat starts a new agent session.';
+  const preset = prefs.handoff === 'minimal' && prefs.concise ? 'saver'
+    : prefs.handoff === 'balanced' && !prefs.concise && !prefs.effort ? 'balanced'
+    : prefs.handoff === 'full' && !prefs.concise ? 'full' : '';
+  document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('on', b.dataset.preset === preset));
+  $('savertoggle').lastElementChild.textContent = {saver: 'Saver', balanced: 'Balanced', full: 'Full'}[preset] || 'Custom';
+}
+function setPrefs(change) {
+  Object.assign(prefs, change);
+  drawSettings();
+  call('settings', prefs);
+}
+/* Presets leave the model alone: Railway does not say what each one costs. */
+function usePreset(name) {
+  const levels = efforts().filter(e => e !== 'none');
+  setPrefs({saver: {handoff: 'minimal', concise: true, effort: levels[0] || ''},
+    balanced: {handoff: 'balanced', concise: false, effort: ''},
+    full: {handoff: 'full', concise: false, effort: levels[levels.length - 1] || ''}}[name]);
+}
+
+async function loadCosts() {
+  const data = await call('costs');
+  if (!data) return;
+  const table = (title, rows) => el('div', 'tile', el('span', '', title),
+    ...rows.slice(0, 6).map(r => stat(r.name + ' ×' + r.requests, cost(r.cents) + ' · avg ' + cost(r.cents / r.requests))));
+  if (!data.requests) return $('costs').replaceChildren();
+  $('costs').replaceChildren(el('div', 'card', el('h2', '', '💰 Cost of requests sent from this site'),
+    el('div', 'muted', 'Total ' + cost(data.total) + ' · ' + data.measured + ' of ' + data.requests + ' requests measured'),
+    data.measured ? el('div', 'summary', table('By model', data.models), table('By account', data.accounts)) : null,
+    el('details', '', el('summary', '', 'Latest requests'), ...data.recent.map(r =>
+      stat((r.title || 'Chat') + ' · ' + r.model + (r.effort ? ' · ' + r.effort : ''), r.cents ? (r.shared ? '≈ ' : '') + cost(r.cents) : '—')))));
+}
+
 /* ---------------- accounts ---------------- */
 
 const money = n => '$' + Number(n).toFixed(2);
@@ -383,7 +469,7 @@ function route() {
   document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== 'page-' + page);
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
   if ($('app').hidden) return;
-  if (page === 'accounts') loadAccounts();
+  if (page === 'accounts') { loadAccounts(); loadCosts(); }
 }
 async function start() {
   await refresh();
@@ -404,7 +490,7 @@ $('add').onsubmit = async e => {
     loadAccounts(true);
   }
 };
-$('refreshusage').onclick = () => loadAccounts(true);
+$('refreshusage').onclick = () => { loadAccounts(true); loadCosts(); };
 $('new').onclick = () => { openChat(null); $('text').focus(); };
 $('menu').onclick = () => $('side').classList.toggle('open');
 let findTimer;
@@ -423,7 +509,16 @@ $('text').oninput = grow;
 $('text').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); send(); }
 };
-$('account').onchange = () => localStorage.pin = $('account').value;
+$('account').onchange = () => { localStorage.pin = $('account').value; if (state) syncSettings(); };
+$('model').onchange = () => setPrefs({model: $('model').value});
+$('effort').onchange = () => setPrefs({effort: $('effort').value});
+$('handoff').onchange = () => setPrefs({handoff: $('handoff').value});
+$('concise').onchange = () => setPrefs({concise: $('concise').checked});
+document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => usePreset(b.dataset.preset));
+$('savertoggle').onclick = () => {
+  $('saver').hidden = !$('saver').hidden;
+  $('savertoggle').setAttribute('aria-expanded', !$('saver').hidden);
+};
 $('allow').onclick = () => onChat('decide', {allow: true});
 $('deny').onclick = () => onChat('decide', {allow: false});
 $('stop').onclick = () => onChat('stop');

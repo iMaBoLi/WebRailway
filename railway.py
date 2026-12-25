@@ -26,6 +26,14 @@ AGENT_USAGE = """query($id: String!) {
 }"""
 
 
+MODELS = """query($projectId: String!, $environmentId: String!) {
+  cloudAgentTaskModels(projectId: $projectId, environmentId: $environmentId) {
+    defaultModel defaultReasoningEffort
+    models { id displayName provider isDefault reasoningEfforts }
+  }
+}"""
+
+
 class RailwayError(Exception):
     pass
 
@@ -101,3 +109,25 @@ async def usage(token, fresh=False):
     rows = list(await asyncio.gather(*(one(ws) for ws in spaces)))
     _USAGE[token] = (time.time(), rows)
     return rows
+
+
+_MODELS = {}  # (token, environment) -> (time, data)
+
+
+async def models(token, project_id, env_id):
+    """The models and reasoning efforts the agent of an environment can use."""
+    when, data = _MODELS.get((token, env_id), (0, None))
+    if data is None or time.time() - when > 600:
+        data = (await gql(token, MODELS, {"projectId": project_id, "environmentId": env_id}))["cloudAgentTaskModels"]
+        _MODELS[(token, env_id)] = (time.time(), data)
+    return data
+
+
+async def agent_cents(token):
+    """Agent usage of the account so far this period, in cents. None when it cannot be read."""
+    try:
+        spaces = (await gql(token, WORKSPACES))["me"]["workspaces"]
+        found = await asyncio.gather(*(gql(token, AGENT_USAGE, {"id": ws["id"]}) for ws in spaces))
+        return sum(data["agentUsage"]["totalUsedCents"] for data in found)
+    except (RailwayError, aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError):
+        return None

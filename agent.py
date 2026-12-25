@@ -11,7 +11,8 @@ import time
 
 import aiohttp
 
-from railway import RailwayError, cached_usage, environments, gql, projects, usage, why
+from railway import (RailwayError, agent_cents, cached_usage, environments, gql, models, projects,
+                     usage, why)
 
 log = logging.getLogger("webrailway")
 
@@ -20,7 +21,12 @@ POLL_SECONDS = 3
 WAIT_LIMIT = 2 * 3600  # a limit is only noticed while the task is followed
 FINISHED = ("COMPLETED", "FAILED", "CANCELLED")
 HANDOFF_ENTRIES = 30  # the API takes up to 32 context entries, one is kept for a quoted reply
-HANDOFF_CHARS = 16000
+# How much saved history a new agent session receives, in characters.
+HANDOFF_LEVELS = {"full": 16000, "balanced": 6000, "minimal": 2500, "none": 0}
+DEFAULTS = {"model": "", "effort": "", "handoff": "balanced", "concise": False}
+CONCISE = ("\n\n(Keep the cost low: answer briefly, read only what is needed and do only what this "
+           "request asks.)")
+COST_ROWS = 300  # measured requests kept for the Accounts page
 HANDOFF_ENTRY_CHARS = 2000
 PROJECT_NAME = "WebRailway Agent"
 COOLDOWN = 6 * 3600
@@ -166,7 +172,7 @@ def new_chat(db, parent=None):
     cid = max([db.get("RAILWAY_LAST_ID", 0)] + [chat["id"] for chat in rows]) + 1
     chat = {"id": cid, "title": "", "created": int(time.time()), "parent": parent, "pin": None,
             "account": None, "project_id": None, "project": "", "env_id": None, "env": "",
-            "agent_id": None, "session_id": None, "task_id": None,
+            "agent_id": None, "session_id": None, "task_id": None, "model": "", "prefs": None, "run": None,
             "logged_task": None, "pending": [], "asked": [], "stale": False}
     db.set("RAILWAY_LAST_ID", cid)
     db.set("RAILWAY_CHATS", rows + [chat])
@@ -177,10 +183,100 @@ def history(db, cid):
     return db.get(f"RAILWAY_LOG_{cid}", [])
 
 
-def add_log(db, cid, role, text):
+def add_log(db, cid, role, text, meta=None):
     rows = history(db, cid)
-    rows.append({"role": role, "text": text, "ts": int(time.time())})
+    rows.append({"role": role, "text": text, "ts": int(time.time()), **({"meta": meta} if meta else {})})
     db.set(f"RAILWAY_LOG_{cid}", rows)
+
+
+# ---------------------------------------------------------------- cost settings
+
+def settings(db):
+    return {**DEFAULTS, **db.get("RAILWAY_SETTINGS", {})}
+
+
+def save_settings(db, data):
+    """Keep the valid fields of what the browser sent."""
+    found = settings(db)
+    if isinstance(data, dict):
+        for key in ("model", "effort"):
+            if isinstance(data.get(key), str):
+                found[key] = data[key][:100]
+        if data.get("handoff") in HANDOFF_LEVELS:
+            found["handoff"] = data["handoff"]
+        if isinstance(data.get("concise"), bool):
+            found["concise"] = data["concise"]
+        db.set("RAILWAY_SETTINGS", found)
+    return found
+
+
+async def _choose_model(db, cid, account, prefs):
+    """The model and effort fields of a dispatch. A new model needs a new agent session."""
+    chat = chat_of(db, cid)
+    if not (prefs["model"] or prefs["effort"] or (chat["session_id"] and chat.get("model"))):
+        return {}
+    try:
+        offer = await models(account["token"], chat["project_id"], chat["env_id"])
+    except (RailwayError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        add_log(db, cid, "system", "Could not read the models, the default is used: " + why(exc))
+        return {}
+    by_id = {m["id"]: m for m in offer["models"]}
+    model = prefs["model"] if prefs["model"] in by_id else ""
+    if prefs["model"] and not model:
+        add_log(db, cid, "system", f"Model {prefs['model']} is not available on this account; "
+                                   "the default is used.")
+    if chat["session_id"] and model != (chat.get("model") or "") and (model or not prefs["model"]):
+        add_log(db, cid, "system", f"Model changed to {by_id[model]['displayName'] if model else 'the default'}"
+                                   ": starting a new agent session with a handoff.")
+        set_chat(db, cid, session_id=None)
+        chat = chat_of(db, cid)
+    fields = {"model": model} if model and not chat["session_id"] else {}
+    running = chat.get("model") if chat["session_id"] else model or offer["defaultModel"]
+    if prefs["effort"] and prefs["effort"] in (by_id.get(running) or {}).get("reasoningEfforts", []):
+        fields["reasoningEffort"] = prefs["effort"]
+    return fields
+
+
+async def _model_name(account, chat, model):
+    try:
+        offer = await models(account["token"], chat["project_id"], chat["env_id"])
+    except (RailwayError, aiohttp.ClientError, asyncio.TimeoutError):
+        return model or "default model"
+    wanted = model or offer["defaultModel"]
+    return next((m["displayName"] for m in offer["models"] if m["id"] == wanted), wanted)
+
+
+# ---------------------------------------------------------------- cost of a request
+
+def _others_running(db, cid, name):
+    return any(c["account"] == name and c["id"] != cid and c["id"] in LIVE for c in chats(db))
+
+
+async def _close_run(db, cid, task):
+    """Measure what the finished request cost and remember it. Returns the data shown under the answer."""
+    chat = chat_of(db, cid)
+    run = chat.get("run")
+    if not run or run["task_id"] != chat["task_id"]:
+        return None
+    set_chat(db, cid, run=None)
+    account = accounts(db).get(run["account"])
+    cents = None
+    if account and run["start"] is not None:
+        for attempt in range(2):  # the usage counter can lag behind the task
+            end = await agent_cents(account["token"])
+            cents = end - run["start"] if end is not None else None
+            if cents != 0 or attempt:
+                break
+            await asyncio.sleep(POLL_SECONDS)
+    meta = {"account": run["account"], "model": run["model"], "effort": run["effort"],
+            "seconds": int(time.time() - run["started"]),
+            "steps": ((task or {}).get("progress") or {}).get("steps") or 0,
+            # zero means Railway has not counted it yet, or a period reset in between
+            "cents": cents if cents and cents > 0 else None,
+            "shared": run["shared"] or _others_running(db, cid, run["account"])}
+    db.set("RAILWAY_COSTS", (db.get("RAILWAY_COSTS", [])
+                             + [{**meta, "ts": int(time.time()), "title": chat["title"]}])[-COST_ROWS:])
+    return meta
 
 
 # ---------------------------------------------------------------- account choice
@@ -295,7 +391,7 @@ def _bind(db, cid, name, account):
                                    f"to account {name} ({account['project']} / {account['env']}).")
     set_chat(db, cid, account=name, project_id=account["project_id"], project=account["project"],
              env_id=account["env_id"], env=account["env"], agent_id=None, session_id=None,
-             task_id=None, logged_task=None, pending=[], asked=[], stale=False)
+             task_id=None, logged_task=None, pending=[], asked=[], stale=False, model="", run=None)
 
 
 def _progress_note(account, task, tools=(), todos=None):
@@ -338,7 +434,7 @@ async def _collect(db, cid):
         return
     if status in FINISHED:
         add_log(db, cid, "agent" if status == "COMPLETED" else "system",
-                task.get("text") or task.get("error") or status)
+                task.get("text") or task.get("error") or status, await _close_run(db, cid, task))
         note = _progress_note(chat["account"], task) if status == "FAILED" else ""
         if note:
             add_log(db, cid, "system", note)
@@ -347,7 +443,7 @@ async def _collect(db, cid):
         add_log(db, cid, "system", "The result of the last request is unknown; it may still be running.")
 
 
-def _handoff(db, cid):
+def _handoff(db, cid, resume=False):
     """Earlier turns as context entries: the original request and the newest messages."""
     rows, seen = [], set()
     chat = chat_of(db, cid)
@@ -355,13 +451,21 @@ def _handoff(db, cid):
         seen.add(chat["id"])
         rows = history(db, chat["id"]) + rows
         chat = chat_of(db, chat.get("parent"))
+    for index in range(len(rows) - 1, -1, -1):
+        if rows[index]["role"] == "user":
+            del rows[index]  # the request being sent is the prompt itself
+            break
     if not rows:
         return []
+    limit = HANDOFF_LEVELS[((chat_of(db, cid).get("prefs") or settings(db))).get("handoff", "balanced")]
+    if resume:  # the progress of the stopped agent must always get through
+        limit = max(limit, HANDOFF_LEVELS["minimal"])
+    entry_chars = min(HANDOFF_ENTRY_CHARS, max(limit // 3, 800))
 
     def entry(row):
         text = row["text"]
-        if len(text) > HANDOFF_ENTRY_CHARS:  # keep both ends: conclusions come last
-            half = HANDOFF_ENTRY_CHARS // 2
+        if len(text) > entry_chars:  # keep both ends: conclusions come last
+            half = entry_chars // 2
             text = text[:half] + "\n[...]\n" + text[-half:]
         return {"type": "message", "role": row["role"], "text": f"{WHO.get(row['role'], 'System')}: {text}"}
 
@@ -372,7 +476,7 @@ def _handoff(db, cid):
         "Files or services made under another account or project may not exist here.")}
     first = next((row for row in rows if row["role"] == "user"), rows[0])
     head = entry(first)
-    budget, recent = HANDOFF_CHARS - len(head["text"]), []
+    budget, recent = limit - len(head["text"]), []
     for row in reversed(rows):
         item = entry(row)
         budget -= len(item["text"])
@@ -412,18 +516,18 @@ async def _find_agent(token, env_id):
     return min(found, key=lambda a: a["createdAt"])["id"] if found else None
 
 
-async def _dispatch(token, db, cid, prompt, quoted, images=()):
-    context_rows = _handoff(db, cid)
-    for index in range(len(context_rows) - 1, 0, -1):
-        if context_rows[index].get("role") == "user":
-            del context_rows[index]  # the request being sent is the prompt itself
-            break
+async def _dispatch(account, db, cid, prompt, quoted, images=()):
+    token, name = account["token"], chat_of(db, cid)["account"]
+    prefs = chat_of(db, cid).get("prefs") or settings(db)
+    context_rows = _handoff(db, cid, resume=prompt.startswith(RESUME))
     for retry in (True, False):
+        choice = await _choose_model(db, cid, account, prefs)
         chat = chat_of(db, cid)
         try:
             agent_id = chat["agent_id"] or await _find_agent(token, chat["env_id"])
             data = {"projectId": chat["project_id"], "environmentId": chat["env_id"],
-                    "prompt": prompt, "interactive": True}
+                    "prompt": prompt + (CONCISE if prefs.get("concise") else ""), "interactive": True,
+                    **choice}
             if images:
                 data["images"] = list(images)
             if agent_id:
@@ -442,6 +546,7 @@ async def _dispatch(token, db, cid, prompt, quoted, images=()):
                 context = context + [{"type": "message", "text": CHECKPOINT}]
             if context:
                 data["context"] = context
+            start, shared = await agent_cents(token), _others_running(db, cid, name)
             handle = (await gql(token, DISPATCH, {"input": data}))["cloudAgentTaskDispatch"]
         except RailwayError as exc:
             # A refused session or agent is replaced once; an HTTP error may have started the task.
@@ -452,8 +557,15 @@ async def _dispatch(token, db, cid, prompt, quoted, images=()):
                 continue
             raise
         if handle.get("taskId") and handle.get("cloudAgentId") and handle.get("sessionId"):
+            running = chat.get("model") if chat["session_id"] else choice.get("model", "")
+            open_run = chat.get("run")
+            if open_run and open_run["account"] == name and open_run["start"] is not None:
+                start = open_run["start"]  # the agent had asked a question; count that part too
             set_chat(db, cid, agent_id=handle["cloudAgentId"], session_id=handle["sessionId"],
-                     task_id=handle["taskId"], pending=[])
+                     task_id=handle["taskId"], pending=[], model=running, run={
+                         "task_id": handle["taskId"], "account": name, "start": start, "shared": shared,
+                         "started": int(time.time()), "effort": choice.get("reasoningEffort", ""),
+                         "model": await _model_name(account, chat, running)})
         return handle
 
 
@@ -466,6 +578,7 @@ async def follow(db, token, cid, task_id, answered=()):
         LIVE[cid].update(account=chat["account"], where=f"{chat['project']} / {chat['env']}")
     _event(cid, "Following the agent")
     tools_seen, todos = [], None
+    checked = time.monotonic()
     while True:
         task, pending = None, []
         try:
@@ -493,6 +606,12 @@ async def follow(db, token, cid, task_id, answered=()):
             todos = progress.get("todos") or todos
             tools_seen += [tool for tool in tools if tool not in tools_seen]
             _progress(cid, task)
+            run = chat_of(db, cid).get("run")
+            if run and run["start"] is not None and cid in LIVE and time.monotonic() - checked > 15:
+                checked = time.monotonic()
+                now = await agent_cents(token)
+                if now is not None and now > run["start"]:
+                    LIVE[cid]["cents"] = now - run["start"]
         await asyncio.sleep(POLL_SECONDS)
 
     if task["status"] == "AWAITING_INPUT":
@@ -520,8 +639,9 @@ async def follow(db, token, cid, task_id, answered=()):
     failed = task["status"] == "FAILED"  # the next request starts a new agent with the history
     new = chat_of(db, cid).get("logged_task") != task_id
     limit = failed and bool(LIMIT_ERROR.search(task.get("error") or ""))
+    meta = await _close_run(db, cid, task)
     if new and not limit:  # a limit is reported by the account switch, not as a failure
-        add_log(db, cid, role, answer)
+        add_log(db, cid, role, answer, meta)
     set_chat(db, cid, logged_task=task_id, pending=[], asked=[], stale=failed)
     if new and limit:
         note = _progress_note(chat["account"], task, tools_seen, todos)
@@ -542,7 +662,7 @@ async def _turn(db, cid, name, prompt, quoted, context, images=()):
     _event(cid, f"Sending the request with account {name}")
     answered = tuple(chat.get("asked") or ())
     try:
-        handle = await _dispatch(current["token"], db, cid, prompt, context, images)
+        handle = await _dispatch(current, db, cid, prompt, context, images)
     except RailwayError as exc:
         if LIMIT_ERROR.search(str(exc)):
             raise
@@ -550,7 +670,7 @@ async def _turn(db, cid, name, prompt, quoted, context, images=()):
         if fresh["env_id"] == chat["env_id"]:
             raise
         _bind(db, cid, name, fresh)
-        handle = await _dispatch(fresh["token"], db, cid, prompt, context, images)
+        handle = await _dispatch(fresh, db, cid, prompt, context, images)
     update_account(db, name, blocked_until=0, last_error="", last_used=int(time.time()),
                    requests=accounts(db)[name].get("requests", 0) + 1)
     if handle.get("dashboardRunUrl"):
