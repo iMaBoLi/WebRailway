@@ -1,0 +1,75 @@
+:root[data-accent=ocean]{--accent:#38bdf8;--accent2:#6366f1}:root[data-accent=ocean][data-theme=light]{--accent:#0369a1;--accent2:#4338ca}
+.swatches [data-accent=ocean]{background:linear-gradient(130deg,#38bdf8,#6366f1)}
+:root[data-accent=sunset]{--accent:#fb923c;--accent2:#f43f5e}:root[data-accent=sunset][data-theme=light]{--accent:#c2410c;--accent2:#be123c}
+.swatches [data-accent=sunset]{background:linear-gradient(130deg,#fb923c,#f43f5e)}
+:root[data-accent=rose]{--accent:#fb7185;--accent2:#f472b6}:root[data-accent=rose][data-theme=light]{--accent:#be123c;--accent2:#9d174d}
+.swatches [data-accent=rose]{background:linear-gradient(130deg,#fb7185,#f472b6)}
+:root[data-accent=gold]{--accent:#facc15;--accent2:#fb923c}:root[data-accent=gold][data-theme=light]{--accent:#a16207;--accent2:#c2410c}
+.swatches [data-accent=gold]{background:linear-gradient(130deg,#facc15,#fb923c)}
+:root[data-accent=crimson]{--accent:#f87171;--accent2:#fb923c}:root[data-accent=crimson][data-theme=light]{--accent:#b91c1c;--accent2:#9a3412}
+.swatches [data-accent=crimson]{background:linear-gradient(130deg,#f87171,#fb923c)}
+:root[data-accent=lime]{--accent:#a3e635;--accent2:#2dd4bf}:root[data-accent=lime][data-theme=light]{--accent:#4d7c0f;--accent2:#0f766e}
+.swatches [data-accent=lime]{background:linear-gradient(130deg,#a3e635,#2dd4bf)}
+:root[data-accent=mono]{--accent:#e2e8f0;--accent2:#94a3b8}:root[data-accent=mono][data-theme=light]{--accent:#334155;--accent2:#64748b}
+.swatches [data-accent=mono]{background:linear-gradient(130deg,#e2e8f0,#94a3b8)}
+:root[data-accent=emerald]{--accent:#2ee6b6;--accent2:#38c6f4}:root[data-accent=emerald][data-theme=light]{--accent:#0f8f78;--accent2:#0784a8}
+.swatches [data-accent=emerald]{background:linear-gradient(130deg,#2ee6b6,#38c6f4)}
+:root[data-accent]:not([data-accent=emerald]){--soft:color-mix(in srgb,var(--accent) 15%,var(--card));--glow:color-mix(in srgb,var(--accent) 14%,transparent)}
+.side.end{position:relative}
+.themes{position:absolute;right:0;top:112%;z-index:9;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;width:190px}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.swatches button{height:34px;padding:0;border:2px solid transparent}.swatches button.on{border-color:var(--text)}
+
+/* AI page */
+.chat[hidden]{display:none}
+#ailist{max-height:45%}
+.list button.on small.ok{color:var(--accent)}
+#aichats{flex:1}
+#ailog{flex:1;min-height:0;overflow-y:auto;padding:20px 16px}
+#aisettings{flex:1;min-height:0}
+#aimenu{display:none}
+.working{flex-direction:row;align-items:center;gap:10px}
+#github .row{flex-wrap:wrap}#github .row input,#custom .row input{flex:1 1 180px;min-width:0}
+#custom .row{flex-wrap:wrap}
+#aicompose .check{font-size:12.5px}
+
+/* steam train */
+nav{padding-bottom:42px}
+.rail{height:40px;bottom:0;background:linear-gradient(#8d979f,#8d979f) 0 calc(100% - 3px)/100% 1.6px no-repeat,repeating-linear-gradient(90deg,#6b4a32 0 6px,transparent 6px 13px) bottom/13px 3px repeat-x}
+.train{position:absolute;bottom:1px;left:0;width:215px;height:38px;fill:initial;stroke:none;stroke-width:1;overflow:visible;animation:train 14s linear infinite}
+@keyframes train{from{transform:translateX(-270px)}to{transform:translateX(100vw)}}
+.wheel{transform-box:fill-box;transform-origin:center;animation:spin .65s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.rod{animation:rod .65s linear infinite}
+@keyframes rod{0%,100%{transform:translate(3px,0)}25%{transform:translate(0,3px)}50%{transform:translate(-3px,0)}75%{transform:translate(0,-3px)}}
+.bob{animation:bob .33s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-.5px)}}
+.smoke{fill:#b9c3ca;opacity:0;transform-box:fill-box;transform-origin:center;animation:smoke 1.75s ease-out infinite}
+@keyframes smoke{10%{opacity:.75}to{opacity:0;transform:translate(-55px,-5px) scale(2.3)}}
+
+/* motion everywhere */
+.page:not([hidden]){animation:pagein .4s ease both}
+@keyframes pagein{from{opacity:0;transform:translateY(12px)}}
+.grid>.card,.summary>.tile,.wrap>.card,#aicard>.card,#signin{animation:popin .5s cubic-bezier(.2,.9,.3,1.25) backwards}
+.grid>:nth-child(2),.summary>:nth-child(2),.wrap>:nth-child(2){animation-delay:.08s}
+.grid>:nth-child(3),.summary>:nth-child(3),.wrap>:nth-child(3){animation-delay:.16s}
+.grid>:nth-child(n+4),.summary>:nth-child(n+4),.wrap>:nth-child(n+4){animation-delay:.24s}
+@keyframes popin{from{opacity:0;transform:translateY(22px) scale(.96)}}
+aside:not(.open){animation:slidein .45s ease backwards}
+@keyframes slidein{from{opacity:0;transform:translateX(-24px)}}
+.themes:not([hidden]),.menu[open]>div,#aisettings:not([hidden]),#saver:not([hidden]),.banner:not([hidden]){animation:popin .25s ease backwards}
+.composer .box{animation:popin .5s ease backwards}
+button,.tab,.card,.tile,input,select{transition:transform .18s ease,box-shadow .2s,border-color .2s,background-color .2s}
+button:hover:not(:disabled),.tab:hover{transform:translateY(-2px)}
+button:active:not(:disabled),.tab:active{transform:scale(.94)}
+.card:hover,.tile:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
+#signin:hover{transform:none}
+.tab:hover svg{animation:wiggle .5s ease}
+@keyframes wiggle{30%{transform:rotate(-14deg) scale(1.15)}65%{transform:rotate(10deg)}}
+.list button:hover{transform:translateX(4px)}
+
+@media(max-width:760px){
+#aimenu{display:block}
+nav{padding-bottom:40px}
+#aiside{display:none}#aiside.open{display:flex}}
+@media(max-width:500px){.side.end .tab span{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.smoke{display:none}.train{transform:translateX(16px)}}

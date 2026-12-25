@@ -11,7 +11,6 @@ from pathlib import Path
 from aiohttp import web
 
 import agent
-import coder
 import railway
 import render
 from railway import RailwayError, gql, why
@@ -194,20 +193,14 @@ async def ask(request):
     if not prompt:
         return fail("Write a message")
     rows = agent.accounts(db)
-    mode = data.get("mode") if data.get("mode") in ("free", "team") else "railway"
-    if mode == "railway" and not rows:
+    if not rows:
         return fail("Add a Railway account on the Accounts page first")
     pin = data.get("account") or None
     if pin and pin not in rows:
         return fail("No such account")
     chat = _idle(db, data["chat"]) if data.get("chat") else agent.new_chat(db)
     agent.set_chat(db, chat["id"], pin=pin, prefs=agent.save_settings(db, data.get("settings")))
-    if mode == "railway":
-        agent.ask(db, chat["id"], prompt, context, texts, images, coder.settings(db))
-    else:
-        if images:
-            return fail("Images can only be sent in Railway mode")
-        coder.ask(db, chat["id"], prompt, context, texts, mode == "team", str(data.get("provider") or ""))
+    agent.ask(db, chat["id"], prompt, context, texts, images)
     return done(chat=chat["id"])
 
 

@@ -124,10 +124,10 @@ def unblock(db, pid):
     set_keys(db, pid, [{**row, "blocked_until": 0, "error": ""} for row in keys(db, pid)])
 
 
-def slots(db, pin=None):
+def slots(db, only=None):
     """Every (provider, key) that may be used, in the order to try them."""
-    rows = providers(db)
-    rows.sort(key=lambda p: (p["id"] != pin, p["keyless"]))  # pinned, then with keys, then keyless
+    rows = [p for p in providers(db) if only in (None, p["id"])]
+    rows.sort(key=lambda p: p["keyless"])  # with keys, then keyless
     for provider in rows:
         if not config(db, provider["id"])["enabled"]:
             continue
@@ -211,16 +211,18 @@ async def _ask(db, provider, key, model, messages):
     return text
 
 
-async def complete(db, messages, pin=None, note=lambda text, kind="info": None):
-    """An answer from the first provider that works. Returns (text, provider, model).
+async def complete(db, messages, only=None, note=lambda text, kind="info": None):
+    """An answer from the first key (of one provider, or of any) that works. Returns (text, provider, model).
 
     A key that fails is paused and the next one takes over with the same messages.
     """
     for attempt in range(2):
         soonest = None
-        for provider, key in slots(db, pin):
-            until, _ = blocked(db, provider, key)
+        last = ""
+        for provider, key in slots(db, only):
+            until, error = blocked(db, provider, key)
             if until > time.time():
+                last = f"{provider['name']}: {error}"
                 soonest = min(soonest or until, until)
                 continue
             label = provider["name"] + (f" (key …{key['key'][-4:]})" if key else "")
@@ -231,6 +233,7 @@ async def complete(db, messages, pin=None, note=lambda text, kind="info": None):
             except Exception as exc:
                 pause = getattr(exc, "pause", 60)
                 block(db, provider, key, pause, why(exc))
+                last = f"{provider['name']}: {why(exc)}"
                 soonest = min(soonest or time.time() + pause, time.time() + pause)
                 note(f"{label} failed, moving on: {why(exc)[:160]}", "warn")
         wait = (soonest or 0) - time.time()
@@ -238,4 +241,4 @@ async def complete(db, messages, pin=None, note=lambda text, kind="info": None):
             break
         note(f"Every provider is busy, waiting {int(wait) + 1}s", "warn")
         await asyncio.sleep(wait + 1)
-    raise AIError("No AI provider is available now. See the AIs page.")
+    raise AIError("No working key right now. Add a key or try again later in ⚙ settings. " + last[:200])

@@ -70,11 +70,11 @@ function chatButton(c, detail) {
 
 function message(m) {
   const role = ['user', 'agent'].includes(m.role) ? m.role : 'system';
-  const name = {user: 'You', agent: m.meta?.free ? 'Free AI · ' + m.meta.account : 'Railway Agent', system: 'System'}[role];
-  const head = el('div', 'who', role === 'agent' ? el('span', 'avatar', m.meta?.free ? 'F' : 'R') : null,
+  const name = {user: 'You', agent: 'Railway Agent', system: 'System'}[role];
+  const head = el('div', 'who', role === 'agent' ? el('span', 'avatar', 'R') : null,
     role === 'agent' ? el('b', '', name) : name, ' · ' + new Date(m.ts * 1000).toLocaleString());
   const meta = m.meta && el('div', 'meta', ...[
-    el('span', 'cost', m.meta.free ? '🆓 free' : m.meta.cents ? '💰 ' + (m.meta.shared ? '≈ ' : '') + cost(m.meta.cents) : '💰 cost not reported'),
+    el('span', 'cost', m.meta.cents ? '💰 ' + (m.meta.shared ? '≈ ' : '') + cost(m.meta.cents) : '💰 cost not reported'),
     el('span', '', '🧠 ' + m.meta.model + (m.meta.effort ? ' · ' + m.meta.effort : '')),
     el('span', '', '⏱ ' + duration(m.meta.seconds)),
     m.meta.steps ? el('span', '', m.meta.steps + ' steps') : null,
@@ -296,8 +296,7 @@ async function send() {
   $('log').scrollTop = $('log').scrollHeight;
   $('text').value = '';
   grow();
-  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent, settings: prefs,
-    mode, provider: $('provider').value});
+  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent, settings: prefs});
   sending = false;
   if (!data) { // give the draft back
     early.remove();
@@ -471,11 +470,10 @@ function route() {
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
   if ($('app').hidden) return;
   if (page === 'accounts') { loadAccounts(); loadCosts(); }
-  if (page === 'ais') loadAIs();
 }
 async function start() {
   await refresh();
-  if (!$('app').hidden) { route(); setMode(mode); }
+  if (!$('app').hidden) route();
 }
 
 $('signin').onsubmit = async e => {
@@ -551,92 +549,6 @@ function setAccent(accent) {
 document.querySelectorAll('.swatches button').forEach(b => b.onclick = () => setAccent(b.dataset.accent));
 setAccent(localStorage.accent || 'emerald');
 document.documentElement.dataset.theme = localStorage.theme || 'dark';
-/* ---------------- who does the work, and the AIs page ---------------- */
-
-let mode = localStorage.mode || 'railway';
-async function setMode(value) {
-  mode = localStorage.mode = value;
-  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === value));
-  ['model', 'effort', 'savertoggle'].forEach(id => $(id).hidden = value !== 'railway');
-  $('account').hidden = value === 'free';
-  if (value !== 'railway') $('saver').hidden = true;
-  $('provider').hidden = value === 'railway';
-  $('text').placeholder = value === 'railway' ? 'Message the Railway Agent' : value === 'free' ? 'Message the free AI' : 'Railway plans, a free AI does the work';
-  if (value !== 'railway' && !$('app').hidden) {
-    const data = await call('ais');
-    if (!data) return;
-    const chosen = localStorage.provider || '';
-    $('provider').replaceChildren(new Option('✨ Auto (next one when blocked)', ''),
-      ...data.providers.filter(p => p.enabled && p.slots).map(p => new Option(p.name + (p.ready ? '' : ' (paused)'), p.id)));
-    $('provider').value = chosen;
-  }
-}
-document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-$('provider').onchange = () => localStorage.provider = $('provider').value;
-
-async function changeAI(id, fields) { if (await call('ai', {id, ...fields})) loadAIs(); }
-
-function providerCard(p) {
-  const toggle = el('input');
-  toggle.type = 'checkbox';
-  toggle.checked = p.enabled;
-  toggle.onchange = () => changeAI(p.id, {enabled: toggle.checked});
-  const model = el('input', 'grow');
-  model.value = p.model; model.dir = 'ltr'; model.placeholder = 'model (empty = automatic)';
-  const list = el('datalist');
-  list.id = 'models-' + p.id;
-  model.setAttribute('list', list.id);
-  model.onfocus = async () => {
-    model.onfocus = null;
-    const data = await call('ai-models?' + query({id: p.id}));
-    if (data) list.replaceChildren(...data.models.map(m => new Option(m)));
-  };
-  model.onchange = () => changeAI(p.id, {model: model.value});
-  const add = el('input', 'grow');
-  add.type = 'password'; add.placeholder = 'API key (several: separate with spaces)'; add.autocomplete = 'off';
-  const state = !p.enabled ? ['', 'Off'] : !p.slots ? ['', 'No key'] : p.ready ? ['ok', p.keyless ? 'Ready' : p.ready + '/' + p.slots + ' keys ready'] : ['bad', 'Paused'];
-  const link = el('a', '', p.keyless ? 'Website' : 'Get a key');
-  link.href = p.url; link.target = '_blank'; link.rel = 'noopener';
-  const paused = (p.keyless ? [p] : p.keys).some(k => k.blocked_until * 1000 > Date.now());
-  const left = Object.entries(p.remaining).map(([k, v]) => k + ': ' + v).join(', ');
-  return el('div', 'card', el('div', 'row', auto('h2', 'grow', p.name), el('span', 'badge ' + state[0], state[1])),
-    el('small', 'muted', p.limit), link,
-    stat('Used today (from this site)', p.requests + ' requests · ' + p.tokens + ' tokens'),
-    left ? stat('Left (reported by provider)', left) : null,
-    el('div', 'row', model, list),
-    ...p.keys.map(k => el('div', 'row', el('span', 'grow ltr', '…' + k.tail),
-      k.blocked_until * 1000 > Date.now() ? el('small', 'bad', 'paused: ' + k.error.slice(0, 90)) : null,
-      btn('Remove', () => sure('Remove this key?') && changeAI(p.id, {remove: k.id}), 'danger'))),
-    p.keyless ? null : el('div', 'row', add, btn('Add key', () => add.value.trim() && changeAI(p.id, {add: add.value}))),
-    p.keyless && paused ? el('small', 'bad', p.error.slice(0, 120)) : null,
-    el('div', 'row', el('label', 'check grow', toggle, 'Use it'),
-      paused ? btn('Try again now', () => changeAI(p.id, {unblock: true})) : null,
-      p.custom ? btn('Delete provider', () => sure('Delete ' + p.name + '?') && changeAI(p.id, {delete: true}), 'danger') : null));
-}
-
-async function loadAIs() {
-  const data = await call('ais');
-  if (!data) return;
-  $('ais').replaceChildren(...data.providers.map(providerCard));
-  const f = $('github').elements;
-  f.repo.value = data.github.repo;
-  f.branch.value = data.github.branch;
-  f.railway.checked = data.github.railway;
-  f.token.placeholder = data.github.token ? 'Saved token …' + data.github.token : 'GitHub token';
-}
-$('github').onsubmit = async e => {
-  e.preventDefault();
-  const f = e.target.elements;
-  if (await call('github', {repo: f.repo.value, branch: f.branch.value, token: f.token.value, railway: f.railway.checked})) {
-    f.token.value = '';
-    loadAIs();
-  }
-};
-$('custom').onsubmit = async e => {
-  e.preventDefault();
-  if (await call('ai-custom', Object.fromEntries(new FormData(e.target)))) { e.target.reset(); loadAIs(); }
-};
-
 window.onhashchange = route;
 route();
 start();

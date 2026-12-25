@@ -12,8 +12,8 @@ Railway Agent chat in the browser.
 - Live activity while the agent works: steps, running tools, task list, timeline.
 - Model and reasoning effort picker, Saver / Balanced / Full presets, handoff size levels.
 - Cost of every request, live while it runs, per chat, model and account.
-- Free AI and Team modes: keyless and key-based providers, several keys, automatic failover,
-  editing and pushing a GitHub repository. An AIs page with limits and usage.
+- A separate AIs page for free and key-based providers: own chats per AI, several keys with automatic switching,
+  limits and usage, and optional GitHub editing. It does not touch the Railway chats.
 - Color themes.
 - Approvals, stop, check result, reply quoting, rename, delete, search, export.
 

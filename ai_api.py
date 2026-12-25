@@ -6,6 +6,7 @@ from aiohttp import web
 
 import ai
 import coder
+import render
 from api import body, db_of, done, fail, routes
 from railway import why
 
@@ -35,7 +36,7 @@ async def ais(request):
                      "blocked_until": used.get("blocked_until", 0), "error": used.get("error", "")})
     cfg = coder.settings(db)
     return web.json_response({"providers": rows, "github": {
-        "repo": cfg["repo"], "branch": cfg["branch"], "railway": cfg["railway"],
+        "repo": cfg["repo"], "branch": cfg["branch"],
         "token": cfg["token"][-4:]}})
 
 
@@ -99,6 +100,55 @@ async def github(request):
         return fail("Repository must be owner/name")
     if branch and not re.fullmatch(r"(?!.*\.\.)[\w./-]+", branch):
         return fail("Not a valid branch name")
-    db.set("CODER", {"repo": repo, "branch": branch, "railway": data.get("railway") is True,
+    db.set("CODER", {"repo": repo, "branch": branch,
                      "token": str(data.get("token", "")).strip() or cfg["token"]})
     return done("Saved.")
+
+
+def _chat(db, cid):
+    return next((c for c in coder.chats(db) if c["id"] == cid), None)
+
+
+@routes.get("/api/ai-chat")
+async def ai_chat(request):
+    db, pid = db_of(request), request.query.get("pid", "auto")
+    cid = int(request.query.get("id") or 0) if request.query.get("id", "").isdigit() else 0
+    rows = [{"id": c["id"], "title": c["title"], "busy": c["id"] in coder.LIVE}
+            for c in coder.chats(db) if c["pid"] == pid]
+    found = next((c for c in rows if c["id"] == cid), None)
+    live = coder.LIVE.get(cid) if found else None
+    return web.json_response({
+        "chats": rows, "id": cid if found else None,
+        "messages": [{"role": r["role"], "text": r["text"], "ts": r["ts"], "meta": r.get("meta"),
+                      "html": render.markup(r["text"])} for r in coder.log_of(db, cid)] if found else [],
+        "live": live and {"seconds": int(time.time() - live["started"]), "events": live["events"]}})
+
+
+@routes.post("/api/ai-ask")
+async def ai_ask(request):
+    db, data = db_of(request), await body(request)
+    pid, text = str(data.get("pid", "")), str(data.get("text", "")).strip()[:60_000]
+    if pid != "auto" and not _provider(db, pid):
+        return fail("No such AI")
+    if not text:
+        return fail("Write a message")
+    chat = _chat(db, data.get("chat"))
+    if chat and chat["pid"] != pid:
+        return fail("This chat belongs to another AI")
+    if chat and chat["id"] in coder.LIVE:
+        return fail("Wait for the current answer, or stop it", 409)
+    cid = chat["id"] if chat else coder.new_chat(db, pid, " ".join(text.split())[:60])
+    coder.ask(db, cid, pid, text, data.get("github") is True)
+    return done("", chat=cid)
+
+
+@routes.post("/api/ai-stop")
+async def ai_stop(request):
+    coder.stop((await body(request)).get("chat"))
+    return done()
+
+
+@routes.post("/api/ai-delete")
+async def ai_delete(request):
+    coder.delete_chat(db_of(request), (await body(request)).get("chat"))
+    return done("Deleted.")
