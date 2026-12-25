@@ -189,3 +189,6 @@ nav .userbutton{background:#12062ecc;border-color:#ffffff40;color:#fff}
 .noaccounts{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:40px 16px;border:2px dashed var(--line);border-radius:22px}
 .noaccounts span{font-size:40px}
 .accfoot .check{white-space:nowrap}
+
+/* keys and tokens: hidden like a password without being one */
+input.secret:not(:placeholder-shown){-webkit-text-security:disc}

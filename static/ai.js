@@ -109,7 +109,9 @@ function providerCard(p) {
   model.onchange = () => changeAI(p.id, {model: model.value});
   const label = el('input'), add = el('input');
   label.placeholder = 'Account name (optional)';
-  add.type = 'password'; add.placeholder = 'API key'; add.autocomplete = 'off';
+  // Plain text drawn as dots: the browser must not treat a key as a password and offer to save it.
+  add.type = 'text'; add.className = 'secret'; add.placeholder = 'API key'; add.autocomplete = label.autocomplete = 'off';
+  add.spellcheck = false; add.autocapitalize = 'none';
   const link = el('a', '', p.keyless ? '🔗 Website' : '🔗 Get a key');
   link.href = p.url; link.target = '_blank'; link.rel = 'noopener';
   const isPaused = k => k.blocked_until * 1000 > Date.now();
@@ -225,3 +227,9 @@ $('panelfind').oninput = drawPanel;
 $('aimodel').onchange = () => setModel(aiPid, $('aimodel').value.trim());
 window.addEventListener('hashchange', openPage);
 new MutationObserver(() => openPage()).observe($('app'), {attributes: true});
+
+/* A browser that cannot draw text as dots gets a real password box, so a key never shows on screen. */
+if (!CSS.supports('-webkit-text-security', 'disc')) new MutationObserver(function hide() {
+  document.querySelectorAll('input.secret[type=text]').forEach(i => i.type = 'password');
+  return hide;
+}()).observe(document.body, {childList: true, subtree: true});
