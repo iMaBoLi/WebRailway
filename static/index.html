@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -48,20 +48,20 @@
       </header>
       <div id="log"></div>
       <div class="composer">
-        <div id="live" class="muted" dir="auto"></div>
+        <div id="live" hidden></div>
         <div id="approve" class="banner" hidden><span class="grow">The agent wants your approval.</span><button id="allow" class="primary">Allow</button><button id="deny">Deny</button></div>
         <div id="quotebar" class="banner" hidden><small id="quote" class="grow" dir="auto"></small><button id="unquote" class="ghost">Remove</button></div>
         <div class="box">
           <div id="files" class="row" hidden></div>
-          <textarea id="text" rows="2" dir="auto" placeholder="Message the Railway Agent"></textarea>
-          <div class="row">
+          <textarea id="text" rows="1" dir="auto" placeholder="Message the Railway Agent"></textarea>
+          <div class="tools">
             <input id="fileinput" type="file" multiple hidden>
-            <button id="attach" class="ghost" title="Images and text files">📎 Attach</button>
+            <button id="attach" type="button" class="icon" title="Attach images and text files" aria-label="Attach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-9 9a5 5 0 01-7-7l9-9a3.5 3.5 0 015 5l-9 9a2 2 0 01-3-3l8-8"/></svg></button>
             <select id="account" title="Account used for this chat"></select>
             <span class="grow"></span>
-            <button id="last" class="ghost">Check result</button>
-            <button id="stop">Stop</button>
-            <button id="send" class="primary">Send</button>
+            <button id="last" type="button" class="icon" title="Check result" aria-label="Check result"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button>
+            <button id="stop" type="button" class="icon" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
+            <button id="send" type="button" class="primary" aria-label="Send"><span class="label">Send</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
           </div>
         </div>
         <small id="hint" class="muted">Enter to send, Shift+Enter for a new line</small>
@@ -81,6 +81,7 @@
         <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
       </form>
       <p class="muted">When an account reaches a limit, the chat continues on another account that has "Auto switch" on. Use only accounts you are allowed to use: Railway's terms forbid extra accounts made to get around limits.</p>
+      <div id="totals" class="summary"></div>
       <div id="accounts" class="grid"></div>
     </div>
   </section>

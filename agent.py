@@ -551,7 +551,8 @@ async def _turn(db, cid, name, prompt, quoted, context, images=()):
             raise
         _bind(db, cid, name, fresh)
         handle = await _dispatch(fresh["token"], db, cid, prompt, context, images)
-    update_account(db, name, blocked_until=0, last_error="")
+    update_account(db, name, blocked_until=0, last_error="", last_used=int(time.time()),
+                   requests=accounts(db)[name].get("requests", 0) + 1)
     if handle.get("dashboardRunUrl"):
         add_log(db, cid, "agent", "This needs a code change, so Railway runs it on the agent dashboard:\n"
                 + handle["dashboardRunUrl"])

@@ -312,15 +312,20 @@ async def accounts_list(request):
         row = {"name": name, "email": account.get("email"), "project": account.get("project"),
                "env": account.get("env"), "auto": account.get("auto", True),
                "blocked_until": account.get("blocked_until", 0), "last_error": account.get("last_error", ""),
+               "full_name": account.get("full_name"), "added": account.get("added"),
+               "last_used": account.get("last_used"), "requests": account.get("requests", 0),
+               "chats": sum(c["account"] == name for c in agent.chats(db)), "exhausted": False,
                "running": sum(c["account"] == name and c["id"] in agent.LIVE for c in agent.chats(db)),
                "workspaces": [], "error": ""}
         try:
             row["workspaces"] = await railway.usage(account["token"], fresh)
         except Exception as exc:
             row["error"] = why(exc)
+        row["exhausted"] = agent.exhausted(account)
         return row
 
-    return web.json_response({"accounts": await asyncio.gather(*(one(n, a) for n, a in rows.items()))})
+    found = await asyncio.gather(*(one(n, a) for n, a in rows.items()))
+    return web.json_response({"accounts": found, "next": agent.pick(db, {})})
 
 
 @routes.post("/api/accounts")
@@ -342,7 +347,8 @@ async def add_account(request):
         name, number = base, 2
         while name in rows:
             name, number = f"{base}{number}", number + 1
-    rows[name] = {**rows.get(name, {}), "token": token, "email": me["email"], "blocked_until": 0, "last_error": ""}
+    rows[name] = {**rows.get(name, {}), "token": token, "email": me["email"],
+                  "full_name": me.get("name"), "added": rows.get(name, {}).get("added") or int(time.time()), "blocked_until": 0, "last_error": ""}
     db.set("RAILWAY_ACCOUNTS", rows)
     return done(f"Added {name} ({me['email']}).")
 

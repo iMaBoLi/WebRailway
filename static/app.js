@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 let chat = Number(localStorage.chat) || null;
 let quote = '', drawn = '', timer, noteTimer, state = null, wasBusy = new Set();
 let accountKey = '';
+let shown = {chat: null, count: 0}, launched = false; // for the message animations
 
 function note(text) {
   $('note').textContent = text;
@@ -69,7 +70,9 @@ function chatButton(c, detail) {
 
 function message(m) {
   const role = ['user', 'agent'].includes(m.role) ? m.role : 'system';
-  const head = el('div', 'who', {user: 'You', agent: 'Railway Agent', system: 'System'}[role] + ' · ' + new Date(m.ts * 1000).toLocaleString());
+  const name = {user: 'You', agent: 'Railway Agent', system: 'System'}[role];
+  const head = el('div', 'who', role === 'agent' ? el('span', 'avatar', 'R') : null,
+    role === 'agent' ? el('b', '', name) : name, ' · ' + new Date(m.ts * 1000).toLocaleString());
   head.append(btn('Reply', () => { setQuote(m.text); $('text').focus(); }, 'ghost'),
     btn('Copy', () => navigator.clipboard.writeText(m.text).then(() => note('Copied.')), 'ghost'));
   const bubble = auto('div', 'bubble');
@@ -79,7 +82,7 @@ function message(m) {
     pre.append(btn('Copy', () => navigator.clipboard.writeText(pre.querySelector('code').textContent)
       .then(() => note('Copied.')), 'copy'));
   });
-  return el('div', 'msg ' + role, head, bubble);
+  return el('div', 'msg ' + role, ...(role === 'agent' ? [el('div', 'agentbox', head, bubble)] : [head, bubble]));
 }
 
 async function drawFind() {
@@ -125,6 +128,15 @@ function drawLive(live) {
 setInterval(() => document.querySelectorAll('[data-since]').forEach(n =>
   n.textContent = duration(Date.now() / 1000 - n.dataset.since)), 1000);
 
+function drawTyping(busy) {
+  const node = $('log').querySelector('.typingrow');
+  if (!busy) return node && node.remove();
+  if (node) return;
+  const atEnd = $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 60;
+  $('log').append(el('div', 'msg typingrow enter', el('div', 'typing', el('i'), el('i'), el('i'))));
+  if (atEnd) $('log').scrollTop = $('log').scrollHeight;
+}
+
 function draw() {
   const current = state.current;
   if (!current) chat = null;
@@ -145,12 +157,19 @@ function draw() {
   const key = JSON.stringify([chat, messages.length]);
   if (key !== drawn) {
     drawn = key;
-    if (messages.length) $('log').replaceChildren(...messages.map(message));
+    const nodes = messages.map(message);
+    if (shown.chat === chat) nodes.slice(shown.count).forEach(node => {
+      if (launched && node.classList.contains('user')) launched = false; // it flew in already
+      else node.classList.add('enter');
+    });
+    shown = {chat, count: messages.length};
+    if (messages.length) $('log').replaceChildren(...nodes);
     else $('log').replaceChildren(el('div', 'empty', el('h2', '', 'What should the agent do?'),
       el('p', '', state.accounts.length ? 'Ask about your deployments, logs or code. Persian and English both work.'
         : 'Start by adding a Railway account on the Accounts page.')));
     $('log').scrollTop = $('log').scrollHeight;
   }
+  drawTyping(!!(current && current.live));
   const live = current && current.live;
   drawLive(live);
   $('approve').hidden = !(current && current.pending && !live);
@@ -244,18 +263,40 @@ function drawFiles() {
   })));
 }
 
+/* The box grows with its text, up to the max-height of the style sheet. */
+function grow() {
+  const box = $('text');
+  box.style.height = 'auto';
+  box.style.height = box.scrollHeight + 'px';
+}
+
 let sending = false;
 async function send() {
   const text = $('text').value.trim();
   if ((!text && !quote && !files.length) || $('send').disabled || sending) return;
   sending = true;
-  const sent = files;
-  const data = await call('ask', {chat, text, quote, account: $('account').value, files: sent});
-  sending = false;
-  if (!data) return;
+  const sent = files, draft = $('text').value, from = chat;
+  // Show the message at once, flying up from the box.
+  $('send').classList.add('fly');
+  setTimeout(() => $('send').classList.remove('fly'), 700);
+  $('log').querySelector('.empty')?.remove();
+  const early = el('div', 'msg user enter', auto('div', 'bubble line', text || quote || 'Attached files'));
+  $('log').append(early);
+  $('log').scrollTop = $('log').scrollHeight;
   $('text').value = '';
+  grow();
+  const data = await call('ask', {chat, text: draft.trim(), quote, account: $('account').value, files: sent});
+  sending = false;
+  if (!data) { // give the draft back
+    early.remove();
+    $('text').value = draft + $('text').value;
+    return grow();
+  }
   files = files.filter(f => !sent.includes(f));
   drawFiles();
+  if (chat !== from) return; // the user opened another chat meanwhile
+  launched = true;
+  if (from === null) shown = {chat: data.chat, count: 0};
   openChat(data.chat);
 }
 async function onChat(path, extra) {
@@ -267,25 +308,29 @@ async function onChat(path, extra) {
 
 const money = n => '$' + Number(n).toFixed(2);
 const stat = (label, value) => el('div', 'stat', el('span', 'muted', label), el('b', '', value));
+const tile = (label, value) => el('div', 'tile', el('b', '', value), el('span', '', label));
+const day = value => value ? new Date(value).toLocaleDateString() : '—';
+const moment = seconds => seconds ? new Date(seconds * 1000).toLocaleString() : '—';
 
 function usageBlock(w) {
-  const block = el('div', '', auto('b', '', w.name), el('span', 'muted', w.plan ? ' · ' + w.plan : ''));
+  const block = el('div', 'space', el('div', 'row', auto('b', 'grow', w.name), w.plan ? el('span', 'badge', w.plan) : null));
   const b = w.billing, a = w.agent;
+  if (a) {
+    const used = a.totalUsedCents / 100, limit = a.hardLimitCents != null ? a.hardLimitCents / 100 : null;
+    const percent = limit ? Math.min(100, Math.round(used / limit * 100)) : 0;
+    const ring = el('div', 'ring', limit ? percent + '%' : '∞');
+    ring.style.setProperty('--p', percent);
+    block.append(el('div', 'gauge', ring, el('div', 'grow',
+      stat('Agent usage', money(used) + (limit != null ? ' of ' + money(limit) : '')),
+      limit != null ? stat('Agent limit left', money(Math.max(0, limit - used))) : null,
+      stat('Resets', day(a.billingPeriodEnd)))));
+  }
   if (b) {
     block.append(stat('Credits left', money(b.remainingUsageCreditBalance)), stat('Used this period', money(b.currentUsage)));
+    if (b.billingPeriod) block.append(stat('Billing period ends', day(b.billingPeriod.end)));
     if (b.isTrialing) block.append(stat('Trial days left', b.trialDaysRemaining));
     if (b.hasExhaustedFreePlan) block.append(el('div', 'bad', 'Free plan used up'));
-  }
-  if (a) {
-    block.append(stat('Agent usage', money(a.totalUsedCents / 100) + (a.hardLimitCents != null ? ' of ' + money(a.hardLimitCents / 100) : '')));
-    if (a.hardLimitCents) {
-      const meter = el('div', 'meter', el('i'));
-      meter.firstChild.style.width = Math.min(100, a.totalUsedCents / a.hardLimitCents * 100) + '%';
-      block.append(meter, stat('Agent limit left', money(Math.max(0, a.hardLimitCents - a.totalUsedCents) / 100)));
-    }
-    block.append(stat('Resets', new Date(a.billingPeriodEnd).toLocaleDateString()));
-  }
-  if (!b) block.append(el('div', 'muted', 'Credits are not readable with this token.'));
+  } else block.append(el('div', 'muted', 'Credits are not readable with this token.'));
   return block;
 }
 
@@ -294,26 +339,41 @@ async function loadAccounts(fresh) {
   const data = await call('accounts' + (fresh ? '?fresh=1' : ''));
   if (!data) return;
   const change = async (name, fields) => { if (await call('account', {name, ...fields})) { loadAccounts(); refresh(); } };
-  $('accounts').replaceChildren(...data.accounts.map(a => {
-    const limited = a.blocked_until * 1000 > Date.now();
+  const rows = data.accounts;
+  const spaces = rows.flatMap(a => a.workspaces);
+  const limitedNow = a => a.blocked_until * 1000 > Date.now();
+  $('totals').replaceChildren(...rows.length ? [
+    tile('Accounts', rows.length),
+    tile('At limit', rows.filter(a => limitedNow(a) || a.exhausted).length),
+    tile('Credits left', money(spaces.reduce((n, w) => n + (w.billing?.remainingUsageCreditBalance || 0), 0))),
+    tile('Agent usage', money(spaces.reduce((n, w) => n + (w.agent?.totalUsedCents || 0), 0) / 100)),
+    tile('Next for new chats', data.next || 'None')] : []);
+  $('accounts').replaceChildren(...rows.map((a, index) => {
+    const limited = limitedNow(a) || a.exhausted;
     const toggle = el('input');
     toggle.type = 'checkbox';
     toggle.checked = a.auto;
     toggle.onchange = () => change(a.name, {auto: toggle.checked});
-    const card = el('div', 'card',
-      el('div', 'row', auto('h2', 'grow', a.name), el('span', 'badge ' + (limited ? 'bad' : a.running ? 'busy' : 'ok'),
-        limited ? 'At limit' : a.running ? a.running + ' running' : 'Ready')),
-      el('div', 'muted ltr', a.email || ''),
+    return el('div', 'card account' + (limited ? ' limited' : ''),
+      el('div', 'row', el('span', 'avatar', a.name[0].toUpperCase()),
+        el('div', 'grow', auto('h2', '', a.full_name || a.name), el('div', 'muted ltr', a.email || '')),
+        el('span', 'badge ' + (limited ? 'bad' : a.running ? 'busy' : 'ok'),
+          limited ? 'At limit' : a.running ? a.running + ' running' : 'Ready')),
+      el('div', 'tiles', tile('Order', '#' + (index + 1) + (data.next === a.name ? ' · next' : '')),
+        tile('Chats', a.chats), tile('Requests sent', a.requests), tile('Workspaces', a.workspaces.length)),
+      stat('Name in chats', a.name),
+      stat('Added', moment(a.added)),
+      stat('Last used', moment(a.last_used)),
       a.project ? stat('Agent project', a.project + ' / ' + a.env) : null,
       ...a.workspaces.map(usageBlock),
       a.error ? el('div', 'bad', a.error) : null,
-      limited ? el('small', 'muted', 'Paused until ' + new Date(a.blocked_until * 1000).toLocaleTimeString() + ': ' + a.last_error) : null,
+      limitedNow(a) ? el('small', 'muted', 'Paused until ' + moment(a.blocked_until) + ': ' + a.last_error)
+        : a.last_error ? el('small', 'bad', a.last_error) : null,
       el('div', 'row', el('label', 'check grow', toggle, 'Auto switch'),
-        limited ? btn('Try again now', () => change(a.name, {unblock: true})) : null,
+        limitedNow(a) ? btn('Try again now', () => change(a.name, {unblock: true})) : null,
         btn('Remove', () => sure('Remove account ' + a.name + '?') && change(a.name, {delete: true}), 'danger')));
-    return card;
   }));
-  if (!data.accounts.length) $('accounts').replaceChildren(el('p', 'muted', 'No accounts yet.'));
+  if (!rows.length) $('accounts').replaceChildren(el('p', 'muted', 'No accounts yet.'));
 }
 
 /* ---------------- navigation and events ---------------- */
@@ -359,6 +419,7 @@ $('text').onpaste = e => {
 // Phone keyboards have no Shift+Enter, so there Enter adds a new line and the Send button sends.
 const touch = matchMedia('(pointer: coarse)');
 if (touch.matches && $('hint')) $('hint').textContent = 'Use the Send button to send';
+$('text').oninput = grow;
 $('text').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) { e.preventDefault(); send(); }
 };
@@ -383,7 +444,7 @@ $('theme').onclick = () => {
   const root = document.documentElement;
   root.dataset.theme = localStorage.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
 };
-document.documentElement.dataset.theme = localStorage.theme || 'light';
+document.documentElement.dataset.theme = localStorage.theme || 'dark';
 window.onhashchange = route;
 route();
 start();
