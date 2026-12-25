@@ -144,15 +144,11 @@ async def refresh_usage(db):
     await asyncio.gather(*(usage(a["token"]) for a in accounts(db).values()), return_exceptions=True)
 
 
-def _credit(account):
-    rows = cached_usage(account["token"]) or []
-    return sum((row.get("billing") or {}).get("remainingUsageCreditBalance") or 0 for row in rows)
-
-
 def pick(db, chat, tried=()):
     """The account for the next turn, or None when no account is available.
 
-    The account chosen for the chat comes first; at its limit the others take over.
+    The account chosen for the chat comes first. Otherwise accounts are used in the
+    order they were added: the first one until its limit, then the next.
     """
     rows = accounts(db)
     now = time.time()
@@ -169,8 +165,7 @@ def pick(db, chat, tried=()):
         return None
     if chat.get("account") in free:  # stay: the agent keeps its session
         return chat["account"]
-    running = [c["account"] for c in chats(db) if c["id"] in LIVE]
-    return min(free, key=lambda name: (running.count(name), -_credit(rows[name])))
+    return free[0]
 
 
 def block(db, name, error):

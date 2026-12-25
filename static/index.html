@@ -20,7 +20,6 @@
   <nav>
     <b class="brand">WebRailway</b>
     <a href="#chat" data-page="chat">Chat</a>
-    <a href="#projects" data-page="projects">Projects</a>
     <a href="#accounts" data-page="accounts">Accounts</a>
     <span class="grow"></span>
     <button id="theme" class="ghost">Theme</button>
@@ -70,21 +69,6 @@
     </div>
   </section>
 
-  <section id="page-projects" class="page scroll">
-    <div class="wrap">
-      <div class="row"><h1 class="grow">Projects</h1><select id="paccount"></select><button id="newproject" class="primary">+ New project</button></div>
-      <div id="projectlist">
-        <input id="pfilter" type="search" placeholder="Filter projects" dir="auto">
-        <div id="projects" class="grid"></div>
-      </div>
-      <div id="projectview" hidden>
-        <div class="row"><button id="back" class="ghost">&larr; All projects</button><h2 id="pname" class="grow" dir="auto"></h2><select id="penv"></select></div>
-        <div class="row"><button id="addservice">Add service from GitHub</button><button id="shared">Shared variables</button><button id="useagent">Use for the agent</button><button id="reload" class="ghost">Refresh</button></div>
-        <div id="services" class="grid"></div>
-      </div>
-    </div>
-  </section>
-
   <section id="page-accounts" class="page scroll">
     <div class="wrap">
       <div class="row"><h1 class="grow">Accounts</h1><button id="refreshusage">Refresh usage</button></div>
@@ -92,7 +76,6 @@
         <b>Add a Railway account</b>
         <div class="row">
           <input id="token" class="grow" type="password" placeholder="Account token" autocomplete="off" required>
-          <input id="name" placeholder="Name (optional)">
           <button class="primary">Add account</button>
         </div>
         <small class="muted">Create the token at <a href="https://railway.com/account/tokens" target="_blank" rel="noopener">railway.com/account/tokens</a> with no workspace selected.</small>
@@ -103,37 +86,6 @@
   </section>
 </div>
 
-<dialog id="dialog"></dialog>
-<dialog id="wizard">
-  <form id="create">
-    <div class="row"><h2 class="grow">New project</h2><button type="button" class="ghost" data-close>Close</button></div>
-    <fieldset><legend>Project</legend>
-      <label>Account<select name="account" required></select></label>
-      <label>Workspace<select name="workspace"></select></label>
-      <label>Name<input name="name" required dir="auto" maxlength="60"></label>
-      <label>Description<input name="description" dir="auto"></label>
-      <label>Environment<input name="env_name" value="production" dir="ltr"></label>
-      <label class="check"><input type="checkbox" name="public"> Public project</label>
-      <label class="check"><input type="checkbox" name="pr_deploys"> Deploy pull requests</label>
-    </fieldset>
-    <fieldset><legend>Databases</legend>
-      <label class="check"><input type="checkbox" name="databases" value="postgres"> PostgreSQL</label>
-      <label class="check"><input type="checkbox" name="databases" value="redis"> Redis</label>
-      <label class="check"><input type="checkbox" name="databases" value="mysql"> MySQL</label>
-      <label class="check"><input type="checkbox" name="databases" value="mongo"> MongoDB</label>
-    </fieldset>
-    <fieldset><legend>App from GitHub (optional)</legend>
-      <label>Repository<input name="repo" placeholder="owner/name" dir="ltr"></label>
-      <label>Branch<input name="branch" value="main" dir="ltr"></label>
-      <label>Root directory<input name="root" placeholder="/" dir="ltr"></label>
-      <label>Variables<textarea name="variables" rows="3" placeholder="NAME=value" dir="ltr"></textarea></label>
-      <label class="check"><input type="checkbox" name="domain" checked> Create a public domain</label>
-      <label>Port<input name="port" inputmode="numeric" placeholder="automatic" dir="ltr"></label>
-    </fieldset>
-    <ul id="steps"></ul>
-    <button class="primary" id="createbutton">Create project</button>
-  </form>
-</dialog>
 <div id="note" hidden dir="auto"></div>
 <script src="/static/app.js"></script>
 </body>

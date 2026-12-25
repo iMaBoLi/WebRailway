@@ -1,4 +1,4 @@
-"""WebRailway: Railway Agent chat and project management in the browser. Run one replica."""
+"""WebRailway: Railway Agent chat in the browser. Run one replica."""
 import asyncio
 import logging
 import os
@@ -6,7 +6,6 @@ import os
 from aiohttp import web
 
 import api
-import manage  # noqa: F401  (registers its routes on api.routes)
 from store import Store
 
 

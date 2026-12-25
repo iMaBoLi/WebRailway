@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 let chat = Number(localStorage.chat) || null;
 let quote = '', drawn = '', timer, noteTimer, state = null, wasBusy = new Set();
-let projects = [], project = null, accountKey = '';
+let accountKey = '';
 
 function note(text) {
   $('note').textContent = text;
@@ -45,12 +45,6 @@ function btn(text, click, cls) {
 }
 const sure = text => confirm(text || 'Are you sure?');
 const query = params => new URLSearchParams(params).toString();
-
-function dialog(title, ...content) {
-  const box = $('dialog');
-  box.replaceChildren(el('div', '', el('div', 'row', auto('h2', 'grow', title), btn('Close', () => box.close(), 'ghost')), ...content));
-  if (!box.open) box.showModal();
-}
 
 /* ---------------- chat ---------------- */
 
@@ -121,7 +115,7 @@ function draw() {
     drawn = key;
     if (messages.length) $('log').replaceChildren(...messages.map(message));
     else $('log').replaceChildren(el('div', 'empty', el('h2', '', 'What should the agent do?'),
-      el('p', '', state.accounts.length ? 'Ask about your projects, deployments or logs. Persian and English both work.'
+      el('p', '', state.accounts.length ? 'Ask about your deployments, logs or code. Persian and English both work.'
         : 'Start by adding a Railway account on the Accounts page.')));
     $('log').scrollTop = $('log').scrollHeight;
   }
@@ -290,185 +284,14 @@ async function loadAccounts(fresh) {
   if (!data.accounts.length) $('accounts').replaceChildren(el('p', 'muted', 'No accounts yet.'));
 }
 
-/* ---------------- projects ---------------- */
-
-const where = () => ({account: $('paccount').value, project: project.id, env: $('penv').value});
-
-function fillAccounts(select) {
-  const value = select.value;
-  select.replaceChildren(...(state ? state.accounts : []).map(a => new Option(a.name, a.name)));
-  if (value) select.value = value;
-}
-
-async function loadProjects() {
-  project = null;
-  $('projectview').hidden = true;
-  $('projectlist').hidden = false;
-  if (!$('paccount').value) return $('projects').replaceChildren(el('p', 'muted', 'Add an account first.'));
-  const account = $('paccount').value;
-  $('projects').replaceChildren(el('p', 'muted', 'Loading projects…'));
-  const data = await call('projects?' + query({account}));
-  if (account !== $('paccount').value) return;
-  projects = data ? data.projects : [];
-  drawProjects();
-}
-function drawProjects() {
-  const q = $('pfilter').value.toLowerCase();
-  const rows = projects.filter(p => (p.name + ' ' + p.description).toLowerCase().includes(q));
-  $('projects').replaceChildren(...rows.map(p => el('div', 'card', auto('h2', '', p.name),
-    auto('div', 'muted', p.description), el('small', 'muted', p.workspace + ' · ' + p.envs.map(e => e.name).join(', ')),
-    el('div', 'row', btn('Open', () => openProject(p), 'primary')))));
-  if (!rows.length) $('projects').replaceChildren(el('p', 'muted', 'No projects.'));
-}
-function openProject(p) {
-  project = p;
-  $('projectlist').hidden = true;
-  $('projectview').hidden = false;
-  $('pname').textContent = p.name;
-  $('penv').replaceChildren(...p.envs.map(e => new Option(e.name, e.id)));
-  loadServices();
-}
-
-async function loadServices() {
-  const at = where();
-  $('services').replaceChildren(el('p', 'muted', 'Loading services…'));
-  const data = await call('services?' + query(at));
-  if (!project || project.id !== at.project || $('penv').value !== at.env) return;
-  $('services').replaceChildren(...(data ? data.services : []).map(s => serviceCard(s, at)));
-  if (data && !data.services.length) $('services').replaceChildren(el('p', 'muted', 'No services yet.'));
-}
-
-function form(title, fields, submit) {
-  const inputs = {};
-  const node = el('form');
-  fields.forEach(([key, label, value]) => {
-    inputs[key] = el('input');
-    inputs[key].value = value;
-    inputs[key].dir = 'ltr';
-    node.append(el('label', '', label, inputs[key]));
-  });
-  node.append(el('button', 'primary', 'Confirm'));
-  node.onsubmit = async e => {
-    e.preventDefault();
-    const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
-    if (await submit(values)) { $('dialog').close(); loadServices(); }
-  };
-  dialog(title, node);
-}
-
-function serviceCard(s, at) {
-  const latest = s.latestDeployment;
-  const service = s.serviceId;
-  const links = [...s.domains.serviceDomains, ...s.domains.customDomains].map(d => {
-    const link = el('a', 'ltr', d.domain);
-    link.href = 'https://' + d.domain;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    return link;
-  });
-  return el('div', 'card',
-    el('div', 'row', auto('h2', 'grow', s.serviceName), el('span', 'badge ' + (latest ? latest.status : ''), latest ? latest.status : 'No deployment')),
-    el('div', 'muted ltr', (s.source && (s.source.repo || s.source.image)) || ''),
-    ...links,
-    el('div', 'row',
-      btn('Deployments', () => showDeployments(s, at), 'primary'),
-      btn('Variables', () => showVariables(at, service, s.serviceName)),
-      btn('Deploy latest', async () => sure('Deploy the latest version of ' + s.serviceName + '?')
-        && await call('action', {...at, action: 'deploy', service}) && loadServices()),
-      btn('Add domain', () => form('Add a domain', [['port', 'App port (empty = automatic)', '']],
-        v => call('domain', {...at, service, ...v}))),
-      btn('Connect repo', () => form('Connect a repository', [['repo', 'Repository (owner/name)', ''], ['branch', 'Branch', 'main']],
-        v => call('connect', {...at, service, ...v})))));
-}
-
-async function showDeployments(s, at) {
-  const data = await call('deployments?' + query({...at, service: s.serviceId}));
-  if (!data) return;
-  const output = el('div');
-  const rows = data.deployments.map(d => {
-    const run = (kind, label) => btn(label, async () => {
-      if (sure(label + ' this deployment?') && await call('action', {...at, action: kind, id: d.id})) showDeployments(s, at);
-    });
-    return el('div', 'row', el('span', 'badge ' + d.status, d.status), el('small', 'grow', new Date(d.createdAt).toLocaleString()),
-      btn('Build logs', () => showLogs(output, at, d.id, 'build')), btn('Deploy logs', () => showLogs(output, at, d.id, 'deploy')),
-      d.canRedeploy ? run('redeploy', 'Redeploy') : null,
-      d.status === 'SUCCESS' ? run('restart', 'Restart') : null,
-      d.status === 'SUCCESS' ? run('stop', 'Stop') : null,
-      d.canRollback ? run('rollback', 'Rollback') : null);
-  });
-  dialog(s.serviceName + ' · Deployments', ...rows, rows.length ? output : el('p', 'muted', 'No deployments.'));
-}
-
-async function showLogs(output, at, id, kind) {
-  const data = await call('logs?' + query({account: at.account, kind, id}));
-  if (!data) return;
-  const text = data.logs.map(l => l.timestamp + ' ' + l.message).join('\n') || 'No logs.';
-  output.replaceChildren(btn('Send logs to the agent', () => {
-    $('dialog').close();
-    openChat(null);
-    setQuote(text.slice(-5500));
-    location.hash = 'chat';
-    $('text').focus();
-  }), el('pre', '', text));
-}
-
-async function showVariables(at, service, title) {
-  const data = await call('variables?' + query({...at, service}));
-  if (!data) return;
-  const reload = () => showVariables(at, service, title);
-  const editor = (name, value) => {
-    const key = el('input'), field = el('input', 'grow');
-    key.value = name; key.dir = 'ltr'; key.placeholder = 'NAME'; key.readOnly = !!name;
-    field.value = value; field.dir = 'ltr'; field.type = name ? 'password' : 'text'; field.placeholder = 'value';
-    const save = btn('Save', async () => {
-      if (await call('variables', {...at, service, name: key.value, value: field.value})) reload();
-    }, 'primary');
-    return el('div', 'row', key, field,
-      name ? btn('Show', () => field.type = field.type === 'password' ? 'text' : 'password') : null, save,
-      name ? btn('Delete', async () => {
-        if (sure('Delete ' + name + '?') && await call('variables', {...at, service, name, delete: true})) reload();
-      }, 'danger') : null);
-  };
-  dialog(title + ' · Variables', ...Object.keys(data.variables).sort().map(n => editor(n, data.variables[n])),
-    el('b', '', 'Add a variable'), editor('', ''));
-}
-
-/* ---------------- new project ---------------- */
-
-async function loadWorkspaces() {
-  const f = $('create').elements;
-  f.workspace.replaceChildren();
-  const account = f.account.value;
-  if (!account) return;
-  const data = await call('workspaces?' + query({account}));
-  if (data && account === f.account.value) f.workspace.replaceChildren(...data.workspaces.map(w => new Option(w.name, w.id)));
-}
-
-$('create').onsubmit = async e => {
-  e.preventDefault();
-  const f = e.target.elements;
-  const values = Object.fromEntries(new FormData(e.target));
-  values.databases = new FormData(e.target).getAll('databases');
-  ['public', 'pr_deploys', 'domain'].forEach(k => values[k] = f[k].checked);
-  $('createbutton').disabled = true;
-  $('steps').replaceChildren(el('li', 'muted', 'Creating… this can take a minute.'));
-  const data = await call('create-project', values);
-  $('createbutton').disabled = false;
-  if (!data) return $('steps').replaceChildren();
-  $('steps').replaceChildren(...data.steps.map(s => el('li', s.error ? 'bad' : 'ok', s.step + (s.error ? ': ' + s.error : ' done'))));
-  $('paccount').value = values.account;
-  loadProjects();
-};
-
 /* ---------------- navigation and events ---------------- */
 
 function route() {
-  const page = ['projects', 'accounts'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'chat';
+  const page = location.hash === '#accounts' ? 'accounts' : 'chat';
   document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== 'page-' + page);
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.page === page));
   if ($('app').hidden) return;
   if (page === 'accounts') loadAccounts();
-  if (page === 'projects') { fillAccounts($('paccount')); if (!project) loadProjects(); }
 }
 async function start() {
   await refresh();
@@ -483,37 +306,13 @@ $('signout').onclick = async () => { await call('signout', {}); clearTimeout(tim
 $('add').onsubmit = async e => {
   e.preventDefault();
   const form = e.target;
-  if (await call('accounts', {token: $('token').value, name: $('name').value})) {
+  if (await call('accounts', {token: $('token').value})) {
     form.reset();
     await refresh();
     loadAccounts(true);
   }
 };
 $('refreshusage').onclick = () => loadAccounts(true);
-$('paccount').onchange = loadProjects;
-$('pfilter').oninput = drawProjects;
-$('back').onclick = () => { project = null; $('projectview').hidden = true; $('projectlist').hidden = false; };
-$('penv').onchange = loadServices;
-$('reload').onclick = loadServices;
-$('shared').onclick = () => showVariables(where(), '', 'Shared');
-$('useagent').onclick = () => call('agent-project', {account: $('paccount').value, project: project.id,
-  env_name: $('penv').selectedOptions[0].text});
-$('addservice').onclick = () => {
-  const at = where();
-  form('Add a service from GitHub', [['repo', 'Repository (owner/name)', ''], ['branch', 'Branch', 'main']],
-    v => call('service', {...at, ...v}));
-};
-$('newproject').onclick = () => {
-  if (!state.accounts.length) return note('Add an account first.');
-  $('steps').replaceChildren();
-  fillAccounts($('create').elements.account);
-  $('create').elements.account.value = $('paccount').value;
-  $('wizard').showModal();
-  loadWorkspaces();
-};
-$('create').elements.account.onchange = loadWorkspaces;
-document.querySelector('[data-close]').onclick = () => $('wizard').close();
-
 $('new').onclick = () => { openChat(null); $('text').focus(); };
 $('menu').onclick = () => $('side').classList.toggle('open');
 let findTimer;

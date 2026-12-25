@@ -19,7 +19,7 @@ log = logging.getLogger("webrailway")
 PASSWORD = os.getenv("WEB_PASSWORD", "")
 STATIC = Path(__file__).with_name("static")
 COOKIE = "rw_session"
-NAME_RULE = r"[A-Za-z][A-Za-z0-9_-]{0,31}"
+NAME_RULE = r"[A-Za-z][A-Za-z0-9_-]{0,31}"  # names made from the email
 # Railway takes up to 4 images, and a request to it must stay under 1 MB.
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 MAX_IMAGES, MAX_IMAGE_CHARS, MAX_TEXT_CHARS = 4, 700_000, 60_000
@@ -327,29 +327,22 @@ async def accounts_list(request):
 async def add_account(request):
     db, data = db_of(request), await body(request)
     token = str(data.get("token", "")).strip()
-    wanted = str(data.get("name", "")).strip()
     if not token:
         return fail("Enter a token")
-    if wanted and not re.fullmatch(NAME_RULE, wanted):
-        return fail("The name must start with a letter and use only letters, digits, - and _.")
     try:
         me = (await gql(token, railway.ME))["me"]
     except Exception as exc:
         return fail(f"Login failed: {why(exc)}. Use an account token (no workspace selected) "
                     "from railway.com/account/tokens")
     rows = agent.accounts(db)
-    if wanted:
-        name = wanted
-    else:
+    name = next((n for n, a in rows.items() if a.get("email") == me["email"]), None)
+    if not name:  # named after the email
         base = re.sub(r"[^A-Za-z0-9_-]", "", me["email"].split("@")[0])[:28]
         base = base if re.fullmatch(NAME_RULE, base) else "account"
         name, number = base, 2
-        while name in rows and rows[name].get("email") != me["email"]:
+        while name in rows:
             name, number = f"{base}{number}", number + 1
-    old = rows.get(name, {})
-    if old.get("email") != me["email"]:
-        old = {}
-    rows[name] = {**old, "token": token, "email": me["email"], "blocked_until": 0, "last_error": ""}
+    rows[name] = {**rows.get(name, {}), "token": token, "email": me["email"], "blocked_until": 0, "last_error": ""}
     db.set("RAILWAY_ACCOUNTS", rows)
     return done(f"Added {name} ({me['email']}).")
 
