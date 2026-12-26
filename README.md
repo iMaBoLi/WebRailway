@@ -17,6 +17,7 @@ Railway Agent chat in the browser.
 - Cost of every request, live while it runs and per chat.
 - A separate AIs page for free and key-based providers: own chats per AI, several keys with automatic switching,
   limits and usage in their own panel. Chats keep their history when the model changes. No GitHub access.
+- ChatGPT Free (no key): OpenAI's open-weight gpt-oss models through anonymous services, with failover between them.
 - Color themes.
 - Approvals, stop, check result, reply quoting, rename, delete, search, export.
 

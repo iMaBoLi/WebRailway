@@ -10,13 +10,22 @@ import aiohttp
 from railway import why
 
 
-def _p(pid, name, base, model="", keyless=False, limit="Depends on your plan there", url="", chat=None):
+def _p(pid, name, base, model="", keyless=False, limit="Depends on your plan there", url="", chat=None, routes=()):
     return {"id": pid, "name": name, "base": base, "model": model, "keyless": keyless, "limit": limit,
-            "url": url, "chat": chat}
+            "url": url, "chat": chat, "routes": routes}
 
+
+OVH = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
+# OpenAI's open-weight GPT models on services that answer without a key, as (model, url), tried in this order.
+CHATGPT_FREE = (("gpt-oss-120b", OVH), ("gpt-oss-20b", OVH),
+                ("openai-fast", "https://text.pollinations.ai/openai"),
+                ("gpt-oss:20b", "https://api.llm7.io/v1/chat/completions"))
 
 PROVIDERS = [
-    _p("openai", "OpenAI", "https://api.openai.com/v1", "", limit="Paid",
+    _p("chatgpt-free", "ChatGPT Free (no key)", "", "gpt-oss-120b", True,
+       "OpenAI's open GPT models, no key or credit; a few requests a minute, shared by everyone on this site",
+       "https://openai.com/open-models/", routes=CHATGPT_FREE),
+    _p("openai", "OpenAI", "https://api.openai.com/v1", "", limit="Paid: the API needs credit. Without credit use ChatGPT Free (no key)",
        url="https://platform.openai.com/api-keys"),
     _p("anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "", limit="Paid",
        url="https://console.anthropic.com/settings/keys"),
@@ -190,6 +199,8 @@ def _session(key, seconds, provider=None):
 
 
 async def list_models(db, provider):
+    if provider["routes"]:
+        return [model for model, _ in provider["routes"]]
     key = next(iter(keys(db, provider["id"])), None)
     url = provider["base"] + "/models"
     async with _session(key, 30, provider) as session:
@@ -242,14 +253,29 @@ def _count(db, provider, key, usage, headers):
 
 
 async def _ask(db, provider, key, model, messages):
-    url = provider["chat"] or provider["base"] + "/chat/completions"
+    """(answer, model that gave it). A provider with routes tries each, the chosen model first."""
+    if not provider["routes"]:
+        url = provider["chat"] or provider["base"] + "/chat/completions"
+        return await _post(db, provider, key, url, model, messages), model
+    for name, url in sorted(provider["routes"], key=lambda route: route[0] != model):
+        try:
+            return await _post(db, provider, key, url, name, messages), name
+        except AIError as exc:
+            error = exc
+    error.pause = 60  # each route has its own limit: one of them is soon free again
+    raise error
+
+
+async def _post(db, provider, key, url, model, messages):
     try:
         async with _session(key, 180) as session:
             async with session.post(url, json={"model": model, "messages": messages}) as response:
                 body = await response.text()
                 status, headers = response.status, response.headers
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-        raise AIError(why(exc)) from exc
+        error = AIError(why(exc))
+        error.pause = _pause(0, "", None)
+        raise error from exc
     try:
         data = json.loads(body)
         text = data["choices"][0]["message"]["content"] if status < 400 else None
@@ -282,7 +308,8 @@ async def complete(db, messages, only=None, note=lambda text, kind="info": None,
             try:
                 model = chosen or await model_of(db, provider)
                 note(f"Asking {label} · {model}")
-                return await _ask(db, provider, key, model, messages), provider, model
+                text, model = await _ask(db, provider, key, model, messages)
+                return text, provider, model
             except Exception as exc:
                 pause = getattr(exc, "pause", 60)
                 block(db, provider, key, pause, why(exc))

@@ -37,7 +37,7 @@ function drawPicker() {
     const sign = r.id === 'auto' ? 'any AI' : state_of(r);
     const b = btn('', () => {
       setModel(r.id);
-      if (r.id !== 'auto' && !r.slots) { note('Add a key for ' + r.name + ' first.'); opened.add(r.id); $('panelfind').value = r.name; location.hash = '#panel'; drawPanel(); return; }
+      if (r.id !== 'auto' && !r.slots) { note(r.id === 'openai' ? 'OpenAI needs a paid key. For free, choose ChatGPT Free (no key).' : 'Add a key for ' + r.name + ' first.'); opened.add(r.id); $('panelfind').value = r.name; location.hash = '#panel'; drawPanel(); return; }
       loadModels_ai();
     }, 'aitile' + (r.id === aiPid ? ' on' : ''));
     b.append(el('span', 'avatar', r.name[0]), el('b', '', r.name), el('small', sign === 'ready' ? 'ok' : 'muted', sign));
